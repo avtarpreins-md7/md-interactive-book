@@ -19,10 +19,10 @@ export interface ExhibitionConfig {
 }
 
 export const EXHIBITION_CONFIG: ExhibitionConfig = {
-  exhibitionName: 'منصة الكتاب · معرض MD7',
-  platformName: 'منصة الكتاب',
-  platformTagline: 'منصة الكتاب • كل ما يخص النشر والقراءة',
-  exhibitionSubtitle: 'منصة تفاعلية للناشرين والقراء في منظومة MD7 الموحدة',
+  exhibitionName: 'معرض الكتب',
+  platformName: 'معرض الكتب',
+  platformTagline: 'معرض الكتب • كل ما يخص النشر والقراءة',
+  exhibitionSubtitle: 'معرض الكتب للناشرين والقراء في منظومة MD7 الموحدة',
   exhibitionTagline: '«ن والقلم وما يسطرون · البداية الأزلية لكل صرح معماري خالد»',
   SHOW_ALTERNATE_VERSIONS: true,
   appsHubUrl: 'https://md7-group.ai.studio/',

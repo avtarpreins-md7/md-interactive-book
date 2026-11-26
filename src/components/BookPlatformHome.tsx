@@ -17,6 +17,7 @@ import {
 import { useUnifiedPlatform } from '../context/UnifiedPlatformContext';
 import { PlatformBookItem, UserRole } from '../types';
 import { EXHIBITION_CONFIG } from '../exhibition.config';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface BookPlatformHomeProps {
   onOpenAuthModal: (defaultRole?: UserRole) => void;
@@ -43,7 +44,6 @@ export const BookPlatformHome: React.FC<BookPlatformHomeProps> = ({
   onOpenAppsModal,
   onOpenAuthorModal,
   onNavigateExhibition,
-  isAuthorUnlocked = false,
 }) => {
   const {
     account,
@@ -64,14 +64,8 @@ export const BookPlatformHome: React.FC<BookPlatformHomeProps> = ({
   const featuredBooks = books.filter((b) => b.isFeatured).slice(0, 3);
   const primaryBook: PlatformBookItem = featuredBooks[0] || books[0];
 
-  const isPrimaryNoonLocked = Boolean(primaryBook?.isBuiltInNoon && !isAuthorUnlocked);
-
   const handleBookPurchaseOrOpen = (book: PlatformBookItem) => {
-    if (book.isBuiltInNoon && !isAuthorUnlocked) {
-      onOpenAuthorModal();
-      return;
-    }
-    if (book.isBuiltInNoon && isAuthorUnlocked) {
+    if (book.isBuiltInNoon) {
       onOpenBookReader(book.id);
       return;
     }
@@ -164,32 +158,35 @@ export const BookPlatformHome: React.FC<BookPlatformHomeProps> = ({
               </svg>
             </div>
             <div className="hidden sm:flex flex-col leading-tight text-right">
-              <span className="text-sm font-extrabold text-[#3B2514]">منصة</span>
-              <span className="text-sm font-extrabold text-[#6D4C24]">الكتاب</span>
+              <span className="text-sm font-extrabold text-[#3B2514]">معرض</span>
+              <span className="text-sm font-extrabold text-[#6D4C24]">الكتب</span>
             </div>
           </div>
 
-          {/* Left: Weather Widget (28° + Sun/Moon toggle + City) */}
-          <button
-            type="button"
-            onClick={toggleDayNight}
-            className="flex flex-col items-end text-left rounded-xl px-2.5 py-1.5 hover:bg-[#EADBC6]/70 transition-colors cursor-pointer"
-            title="تبديل حالة الجو بين النهار والليل"
-          >
-            <div className="flex items-center gap-1.5">
-              <span className="text-xl font-extrabold text-[#6D4C24] tabular-nums">
-                {isNightWeather ? '22°' : '28°'}
-              </span>
-              {isNightWeather ? (
-                <Moon className="w-5 h-5 text-[#6D4C24] fill-[#C89D54]/40" />
-              ) : (
-                <Sun className="w-5 h-5 text-[#C89D54] fill-[#C89D54]/30" />
-              )}
-            </div>
-            <div className="text-[11px] font-semibold text-[#6D4C24]">
-              {account.city || 'القاهرة'} · {isNightWeather ? 'ليلي هادئ' : 'مشمس'}
-            </div>
-          </button>
+          {/* Left: Install App CTA + Weather Widget */}
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="warm" />
+            <button
+              type="button"
+              onClick={toggleDayNight}
+              className="flex flex-col items-end text-left rounded-xl px-2.5 py-1.5 hover:bg-[#EADBC6]/70 transition-colors cursor-pointer"
+              title="تبديل حالة الجو بين النهار والليل"
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="text-xl font-extrabold text-[#6D4C24] tabular-nums">
+                  {isNightWeather ? '22°' : '28°'}
+                </span>
+                {isNightWeather ? (
+                  <Moon className="w-5 h-5 text-[#6D4C24] fill-[#C89D54]/40" />
+                ) : (
+                  <Sun className="w-5 h-5 text-[#C89D54] fill-[#C89D54]/30" />
+                )}
+              </div>
+              <div className="text-[11px] font-semibold text-[#6D4C24]">
+                {account.city || 'القاهرة'} · {isNightWeather ? 'ليلي هادئ' : 'مشمس'}
+              </div>
+            </button>
+          </div>
         </header>
 
         {/* Ornamental Hairline Divider */}
@@ -337,12 +334,9 @@ export const BookPlatformHome: React.FC<BookPlatformHomeProps> = ({
                 {/* Right: Cover Thumbnail (5:7) */}
                 <button
                   type="button"
-                  onClick={() => {
-                    if (isPrimaryNoonLocked) onOpenAuthorModal();
-                    else onOpenBookHolder(primaryBook.id);
-                  }}
+                  onClick={() => onOpenBookHolder(primaryBook.id)}
                   className="w-24 sm:w-28 aspect-[5/7] rounded-xl overflow-hidden border-2 border-[#C89D54] bg-[#16100A] shadow-md shrink-0 relative group cursor-pointer"
-                  title={isPrimaryNoonLocked ? 'كتاب نون مقفول — عرض خاص بالمؤلف فقط' : 'معاينة غلاف وتجربة كتاب نون'}
+                  title="معاينة غلاف وتجربة كتاب نون"
                 >
                   <img
                     src={primaryBook.cover}
@@ -355,7 +349,7 @@ export const BookPlatformHome: React.FC<BookPlatformHomeProps> = ({
                       «نون»
                     </span>
                     <span className="text-[9px] text-amber-100/90 mt-0.5">
-                      {isPrimaryNoonLocked ? 'مقفول للمؤلف فقط' : primaryBook.author}
+                      {primaryBook.author}
                     </span>
                   </div>
                 </button>
@@ -368,14 +362,11 @@ export const BookPlatformHome: React.FC<BookPlatformHomeProps> = ({
                     </h3>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (isPrimaryNoonLocked) onOpenAuthorModal();
-                        else onOpenBookHolder(primaryBook.id);
-                      }}
+                      onClick={() => onOpenBookHolder(primaryBook.id)}
                       className="text-xs font-bold text-[#6D4C24] hover:underline cursor-pointer flex items-center gap-1"
                     >
                       <Headphones className="w-3.5 h-3.5" />
-                      <span>{isPrimaryNoonLocked ? 'دخول المؤلف' : 'عرض للمؤلف'}</span>
+                      <span>عرض كتاب نون</span>
                     </button>
                   </div>
 
@@ -384,9 +375,7 @@ export const BookPlatformHome: React.FC<BookPlatformHomeProps> = ({
                   </p>
 
                   <div className="text-xs font-bold text-[#6D4C24] py-0.5">
-                    {isPrimaryNoonLocked
-                      ? 'كتاب مقفول — خاص بالعرض الشخصي للمؤلف فقط'
-                      : `مفتوح للمؤلف · التقييم: ${primaryRating.avg} ★ (${primaryRating.count} تقييم)`}
+                    {`مفتوح للعرض والقراءة · التقييم: ${primaryRating.avg} ★ (${primaryRating.count} تقييم)`}
                   </div>
                 </div>
               </div>
@@ -407,17 +396,8 @@ export const BookPlatformHome: React.FC<BookPlatformHomeProps> = ({
                   onClick={() => handleBookPurchaseOrOpen(primaryBook)}
                   className="py-2.5 px-4 rounded-xl bg-[#FAF4EC] border-2 border-[#B68B46] text-[#3B2514] font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#EFE2CF] cursor-pointer"
                 >
-                  {isPrimaryNoonLocked ? (
-                    <>
-                      <ShieldCheck className="w-4 h-4 text-[#6D4C24]" />
-                      <span>مقفول · للمؤلف فقط</span>
-                    </>
-                  ) : (
-                    <>
-                      <BookOpen className="w-4 h-4 text-[#6D4C24]" />
-                      <span>عرض كتابي</span>
-                    </>
-                  )}
+                  <BookOpen className="w-4 h-4 text-[#6D4C24]" />
+                  <span>اقرأ الكتاب</span>
                 </button>
               </div>
             </div>

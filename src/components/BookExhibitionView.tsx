@@ -43,6 +43,7 @@ import {
 import { useUnifiedPlatform } from '../context/UnifiedPlatformContext';
 import { audioEngine } from '../utils/audioEngine';
 import { AudiobookPlayerView, loadSavedAudiobookResume } from './AudiobookPlayerView';
+import { PWAInstallButton } from './PWAInstallButton';
 
 const FAIR_STORAGE_KEY = 'md_book_fair_state_v1';
 
@@ -211,28 +212,28 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
   const freePublishedCount = state.customBooks.filter((b) => b.isFreeShowcase).length;
 
   const isBookLockedForVisitor = (book: ExhibitionBook): boolean =>
-    Boolean((book.isAuthorLocked || book.isBuiltInNoon) && !isAuthorUnlocked);
+    Boolean(book.isAuthorLocked && !isAuthorUnlocked);
 
   const isBookAccessibleFull = (book: ExhibitionBook): boolean => {
-    if (book.isAuthorLocked || book.isBuiltInNoon) {
+    if (book.isAuthorLocked) {
       return Boolean(isAuthorUnlocked);
     }
-    return book.isFreeShowcase || state.ownedBookIds.includes(book.id);
+    return book.isFreeShowcase || Boolean(book.isBuiltInNoon) || state.ownedBookIds.includes(book.id);
   };
 
-  // If author exits preview while viewing/listening to locked Noon, close it cleanly
+  // If author exits preview while viewing/listening to an author-locked book, close it cleanly
   useEffect(() => {
     if (!isAuthorUnlocked) {
-      if (selectedBook && (selectedBook.isAuthorLocked || selectedBook.isBuiltInNoon)) {
+      if (selectedBook && selectedBook.isAuthorLocked) {
         setSelectedBook(null);
       }
-      if (readingBook && (readingBook.book.isAuthorLocked || readingBook.book.isBuiltInNoon)) {
+      if (readingBook && readingBook.book.isAuthorLocked) {
         setReadingBook(null);
       }
-      if (listeningBook && (listeningBook.isAuthorLocked || listeningBook.isBuiltInNoon)) {
+      if (listeningBook && listeningBook.isAuthorLocked) {
         setListeningBook(null);
       }
-      if (checkoutBook && (checkoutBook.isAuthorLocked || checkoutBook.isBuiltInNoon)) {
+      if (checkoutBook && checkoutBook.isAuthorLocked) {
         setCheckoutBook(null);
       }
     }
@@ -243,7 +244,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
     if (!resume) return null;
     const found = allBooks.find((b) => b.id === resume.bookId);
     if (!found) return null;
-    if ((found.isAuthorLocked || found.isBuiltInNoon) && !isAuthorUnlocked) return null;
+    if (found.isAuthorLocked && !isAuthorUnlocked) return null;
     return { book: found, resume };
   }, [allBooks, listeningBook, isAuthorUnlocked]);
 
@@ -256,10 +257,10 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
     const source =
       activeTab === 'myLibrary'
         ? allBooks.filter((b) => {
-            if (b.isAuthorLocked || b.isBuiltInNoon) {
+            if (b.isAuthorLocked) {
               return Boolean(isAuthorUnlocked);
             }
-            return state.ownedBookIds.includes(b.id) || b.isFreeShowcase;
+            return state.ownedBookIds.includes(b.id) || b.isFreeShowcase || Boolean(b.isBuiltInNoon);
           })
         : allBooks;
 
@@ -272,7 +273,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
         b.description.toLowerCase().includes(q);
       const matchesFilter =
         catalogFilter === 'all' ||
-        (catalogFilter === 'free' && b.isFreeShowcase && !b.isAuthorLocked && !b.isBuiltInNoon) ||
+        (catalogFilter === 'free' && (b.isFreeShowcase || b.isBuiltInNoon) && !b.isAuthorLocked) ||
         (catalogFilter === 'paid' && !b.isFreeShowcase && !b.isAuthorLocked && !b.isBuiltInNoon);
       return matchesQuery && matchesFilter;
     });
@@ -368,7 +369,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
   // Open Full Reader
   const handleReadOwnedBook = (book: ExhibitionBook) => {
     requireAuthorOrRun(book, () => {
-      if (book.isBuiltInNoon && isAuthorUnlocked) {
+      if (book.isBuiltInNoon) {
         onOpenFullNoonReader();
         return;
       }
@@ -576,7 +577,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
 
             <div>
               <h1 className="text-lg sm:text-xl font-black text-[#F3E5AB] leading-tight">
-                معرض الكتاب
+                معرض الكتب
               </h1>
               <p className="text-[11px] text-slate-300">
                 عرض مجاني ومدفوع · محفظة · إنستاباي · حساب بنكي · منصة دفع
@@ -584,8 +585,10 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
             </div>
           </div>
 
-          {/* Left: Author Self-Display Trigger + Back to Platform */}
+          {/* Left: Install App + Author Self-Display Trigger + Back to Platform */}
           <div className="flex items-center gap-2 flex-wrap">
+            <PWAInstallButton variant="dark" />
+
             {isAuthorUnlocked ? (
               <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-950/70 border border-emerald-400/60 text-emerald-300 text-xs font-black">
                 <Unlock className="w-3.5 h-3.5" />
@@ -598,7 +601,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                 className="px-3.5 py-2 rounded-xl bg-[#0B1633] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[#F3E5AB] font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
-                <span>دخول المؤلف (لعرض نون)</span>
+                <span>دخول المؤلف</span>
               </button>
             )}
 
@@ -788,9 +791,9 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
               <div className="md:col-span-8 space-y-4 text-right">
                 <div className="flex flex-wrap items-center gap-3 justify-between">
                   <span className="text-xs font-bold text-[#D4AF37]">
-                    {selectedBook.isAuthorLocked || selectedBook.isBuiltInNoon
+                    {isBookLockedForVisitor(selectedBook)
                       ? 'عرض شخصي للمؤلف فقط'
-                      : selectedBook.isFreeShowcase
+                      : selectedBook.isFreeShowcase || selectedBook.isBuiltInNoon
                         ? 'عرض مجاني بالكامل'
                         : 'كتاب مدفوع · دفع مباشر'}
                   </span>
@@ -819,9 +822,9 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                   <div className="p-3.5 rounded-xl bg-[#05070E] border border-[#D4AF37]/30">
                     <div className="text-xs text-slate-400">نوع العرض</div>
                     <div className="text-base font-black text-[#F3E5AB] mt-0.5 tabular-nums">
-                      {selectedBook.isAuthorLocked || selectedBook.isBuiltInNoon
+                      {isBookLockedForVisitor(selectedBook)
                         ? 'خاص بالمؤلف'
-                        : selectedBook.isFreeShowcase
+                        : selectedBook.isFreeShowcase || selectedBook.isBuiltInNoon
                           ? 'مجاني'
                           : state.ownedBookIds.includes(selectedBook.id)
                             ? 'تم الشراء'
@@ -832,7 +835,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                   <div className="p-3.5 rounded-xl bg-[#05070E] border border-[#D4AF37]/30 col-span-2 sm:col-span-1">
                     <div className="text-xs text-slate-400">طرق الدفع المتاحة</div>
                     <div className="text-xs font-bold text-slate-200 mt-1">
-                      {selectedBook.isFreeShowcase || selectedBook.isAuthorLocked || selectedBook.isBuiltInNoon
+                      {selectedBook.isFreeShowcase || selectedBook.isBuiltInNoon || isBookLockedForVisitor(selectedBook)
                         ? 'لا يتطلب دفع'
                         : 'محفظة · إنستاباي · بنك · منصة دفع'}
                     </div>
@@ -870,7 +873,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                     </button>
                   )}
 
-                  {selectedBook.isBuiltInNoon && isAuthorUnlocked && (
+                  {selectedBook.isBuiltInNoon && !isBookLockedForVisitor(selectedBook) && (
                     <button
                       type="button"
                       onClick={onOpenFullNoonReader}
@@ -913,9 +916,9 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                     {selectedBook.title}
                   </div>
                   <div className="text-xs text-slate-300 tabular-nums">
-                    {selectedBook.isAuthorLocked || selectedBook.isBuiltInNoon
+                    {isBookLockedForVisitor(selectedBook)
                       ? 'نسخة خاصة للمؤلف فقط'
-                      : selectedBook.isFreeShowcase
+                      : selectedBook.isFreeShowcase || selectedBook.isBuiltInNoon
                         ? 'عرض مجاني بالكامل'
                         : state.ownedBookIds.includes(selectedBook.id)
                           ? 'مفتوح في مكتبتك'
@@ -1258,7 +1261,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                 {filteredBooks.map((book) => {
                   const isLockedNoon = isBookLockedForVisitor(book);
                   const isOwned = state.ownedBookIds.includes(book.id);
-                  const isNoonAuthorOpen = Boolean((book.isAuthorLocked || book.isBuiltInNoon) && isAuthorUnlocked);
+                  const isNoonOpen = Boolean(book.isBuiltInNoon && !isLockedNoon);
 
                   return (
                     <article
@@ -1301,13 +1304,11 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                         <div className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-[#05070E]/90 border border-[#D4AF37]/60 text-[11px] font-black text-[#F3E5AB]">
                           {isLockedNoon
                             ? 'خاص بالمؤلف'
-                            : isNoonAuthorOpen
-                              ? 'مفتوح للمؤلف'
-                              : book.isFreeShowcase
-                                ? 'مجاني'
-                                : isOwned
-                                  ? 'في مكتبتي'
-                                  : `${book.pageCount} صفحة`}
+                            : book.isFreeShowcase || isNoonOpen
+                              ? 'مجاني'
+                              : isOwned
+                                ? 'في مكتبتي'
+                                : `${book.pageCount} صفحة`}
                         </div>
 
                         {/* Rating Badge Top Left */}
@@ -1336,12 +1337,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                                 <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
                                 <span>مقفول للعرض الشخصي للمؤلف فقط</span>
                               </span>
-                            ) : isNoonAuthorOpen ? (
-                              <span className="text-xs font-black text-emerald-400 flex items-center gap-1">
-                                <Unlock className="w-3.5 h-3.5" />
-                                <span>مفتوح لك الآن (وضع المؤلف)</span>
-                              </span>
-                            ) : book.isFreeShowcase ? (
+                            ) : book.isFreeShowcase || isNoonOpen ? (
                               <span className="text-sm font-black text-emerald-400">
                                 مجاني (عرض مفتوح)
                               </span>
@@ -1392,7 +1388,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                               </button>
                             </div>
 
-                            {!isNoonAuthorOpen && !book.isFreeShowcase && !isOwned && (
+                            {!isNoonOpen && !book.isFreeShowcase && !isOwned && (
                               <button
                                 type="button"
                                 onClick={() => handleOpenPreview10(book)}
@@ -1403,14 +1399,14 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                               </button>
                             )}
 
-                            {isNoonAuthorOpen ? (
+                            {isNoonOpen ? (
                               <button
                                 type="button"
                                 onClick={onOpenFullNoonReader}
                                 className="w-full py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#05070E] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                               >
                                 <BookOpen className="w-3.5 h-3.5" />
-                                <span>فتح قارئ «نون» الكامل (عرض المؤلف)</span>
+                                <span>فتح قارئ «نون» الكامل</span>
                               </button>
                             ) : book.isFreeShowcase ? (
                               <button
@@ -1551,7 +1547,7 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                 <span>السابق</span>
               </button>
 
-              {readingBook.book.isBuiltInNoon && isAuthorUnlocked && (
+              {readingBook.book.isBuiltInNoon && !isBookLockedForVisitor(readingBook.book) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1800,9 +1796,9 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
                 <div className="text-xs text-[#D4AF37]">تأليف: {shareCardBook.author}</div>
                 <div className="text-xs text-slate-300 tabular-nums">
                   {shareCardBook.pageCount} صفحة ·{' '}
-                  {shareCardBook.isAuthorLocked || shareCardBook.isBuiltInNoon
+                  {isBookLockedForVisitor(shareCardBook)
                     ? 'إصدار خاص بالمؤلف'
-                    : shareCardBook.isFreeShowcase
+                    : shareCardBook.isFreeShowcase || shareCardBook.isBuiltInNoon
                       ? 'مجاني'
                       : `${shareCardBook.priceEgp} ج.م`}
                 </div>
@@ -1922,7 +1918,9 @@ export const BookExhibitionView: React.FC<BookExhibitionViewProps> = ({
             book={listeningBook}
             isOwned={
               state.ownedBookIds.includes(listeningBook.id) ||
-              Boolean((listeningBook.isAuthorLocked || listeningBook.isBuiltInNoon) && isAuthorUnlocked)
+              listeningBook.isFreeShowcase ||
+              Boolean(listeningBook.isBuiltInNoon && !isBookLockedForVisitor(listeningBook)) ||
+              Boolean(listeningBook.isAuthorLocked && isAuthorUnlocked)
             }
             freeSecondsUsed={state.freeListeningSecondsUsed}
             onTickFreeSecond={() =>

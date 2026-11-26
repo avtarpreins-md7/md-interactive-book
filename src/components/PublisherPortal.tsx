@@ -27,8 +27,6 @@ export const PublisherPortal: React.FC<PublisherPortalProps> = ({
   onOpenCentralCard,
   onOpenBookReader,
   onOpenMailPublishModal,
-  isAuthorUnlocked = false,
-  onOpenAuthorModal,
 }) => {
   const {
     account,
@@ -327,14 +325,11 @@ export const PublisherPortal: React.FC<PublisherPortalProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (b.isBuiltInNoon && !isAuthorUnlocked) onOpenAuthorModal?.();
-                    else onOpenBookReader(b.id);
-                  }}
+                  onClick={() => onOpenBookReader(b.id)}
                   className="px-3 py-2 rounded-lg bg-[#6D4C24] text-[#FBF6EE] text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>{b.isBuiltInNoon && !isAuthorUnlocked ? 'مقفول للمؤلف' : 'فتح'}</span>
+                  <span>فتح</span>
                 </button>
               </div>
             ))}

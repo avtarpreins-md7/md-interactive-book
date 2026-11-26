@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#132656" />
+      <stop offset="55%" stop-color="#070C1A" />
+      <stop offset="100%" stop-color="#04060D" />
+    </radialGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF4C7" />
+      <stop offset="45%" stop-color="#E4BE5B" />
+      <stop offset="100%" stop-color="#9A7018" />
+    </linearGradient>
+    <linearGradient id="goldSoft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F7E39C" />
+      <stop offset="100%" stop-color="#C89B35" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full square obsidian/navy background with rounded corners -->
+  <rect width="512" height="512" rx="96" fill="url(#bgGrad)" />
+
+  <!-- Outer & inner luxury gold frame rings -->
+  <rect x="24" y="24" width="464" height="464" rx="80" fill="none" stroke="url(#goldGrad)" stroke-width="5" stroke-opacity="0.7" />
+  <rect x="38" y="38" width="436" height="436" rx="68" fill="none" stroke="url(#goldSoft)" stroke-width="1.5" stroke-opacity="0.35" />
+
+  <!-- Subtle radial halo behind book -->
+  <circle cx="256" cy="256" r="145" fill="#D4AF37" fill-opacity="0.08" />
+
+  <!-- Star / Diamond crest above book -->
+  <path d="M256 88 L268 116 L296 128 L268 140 L256 168 L244 140 L216 128 L244 116 Z" fill="url(#goldGrad)" />
+  <circle cx="206" cy="128" r="4" fill="#F7E39C" fill-opacity="0.8" />
+  <circle cx="306" cy="128" r="4" fill="#F7E39C" fill-opacity="0.8" />
+
+  <!-- Luxury Open Book (pure geometric vector paths) -->
+  <!-- Outer cover base -->
+  <path d="M96 202 C145 190 212 198 256 224 C300 198 367 190 416 202 L416 364 C367 352 300 360 256 386 C212 360 145 352 96 364 Z"
+        fill="#0D1936" stroke="url(#goldGrad)" stroke-width="9" stroke-linejoin="round" />
+
+  <!-- Left Page -->
+  <path d="M112 214 C156 204 214 212 252 235 L252 368 C214 347 156 340 112 350 Z"
+        fill="#152447" stroke="url(#goldSoft)" stroke-width="4" stroke-linejoin="round" />
+
+  <!-- Right Page -->
+  <path d="M400 214 C356 204 298 212 260 235 L260 368 C298 347 356 340 400 350 Z"
+        fill="#152447" stroke="url(#goldSoft)" stroke-width="4" stroke-linejoin="round" />
+
+  <!-- Center Spine Accent -->
+  <line x1="256" y1="224" x2="256" y2="384" stroke="url(#goldGrad)" stroke-width="5" stroke-linecap="round" />
+
+  <!-- Page Text Lines (Left) -->
+  <path d="M138 244 C172 240 206 244 230 254" fill="none" stroke="#F5D98B" stroke-width="5" stroke-linecap="round" stroke-opacity="0.85" />
+  <path d="M138 272 C172 268 206 272 230 282" fill="none" stroke="#D4AF37" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.65" />
+  <path d="M138 300 C172 296 206 300 230 310" fill="none" stroke="#D4AF37" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.55" />
+  <path d="M138 326 C168 323 196 326 218 334" fill="none" stroke="#D4AF37" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.45" />
+
+  <!-- Page Text Lines (Right) -->
+  <path d="M374 244 C340 240 306 244 282 254" fill="none" stroke="#F5D98B" stroke-width="5" stroke-linecap="round" stroke-opacity="0.85" />
+  <path d="M374 272 C340 268 306 272 282 282" fill="none" stroke="#D4AF37" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.65" />
+  <path d="M374 300 C340 296 306 300 282 310" fill="none" stroke="#D4AF37" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.55" />
+  <path d="M374 326 C344 323 316 326 294 334" fill="none" stroke="#D4AF37" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.45" />
+
+  <!-- Golden Bookmark Ribbon -->
+  <path d="M294 212 L322 212 L322 308 L308 293 L294 308 Z" fill="url(#goldGrad)" />
+
+  <!-- Bottom Pedestal Accent Arc -->
+  <path d="M156 418 C206 436 306 436 356 418" fill="none" stroke="url(#goldGrad)" stroke-width="5" stroke-linecap="round" stroke-opacity="0.8" />
+  <circle cx="256" cy="434" r="5" fill="url(#goldGrad)" />
+</svg>
