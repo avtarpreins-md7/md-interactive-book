@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Share, PlusSquare, Smartphone, X, CheckCircle2 } from 'lucide-react';
+import { Download, Share, PlusSquare, Smartphone, X, CheckCircle2, ExternalLink } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
@@ -8,10 +8,10 @@ interface PWAInstallButtonProps {
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
-  variant = 'warm',
+  variant = 'dark',
   className = '',
 }) => {
-  const { isInstalled, isIOS, promptInstall } = usePWAInstall();
+  const { isInstalled, isIOS, isInIframe, promptInstall } = usePWAInstall();
   const [guideMode, setGuideMode] = useState<'ios' | 'manual' | null>(null);
   const [justInstalled, setJustInstalled] = useState(false);
 
@@ -33,16 +33,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       ? 'px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-xs shadow-[0_0_15px_rgba(212,175,55,0.3)] hover:brightness-105 active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer shrink-0'
       : 'px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#2E1E12] to-[#4B311B] border border-[#C89D54] text-[#F5D68E] font-extrabold text-xs shadow-sm hover:brightness-110 active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer shrink-0';
 
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '/';
+
   return (
     <>
       {justInstalled ? (
-        <div
-          className={
-            variant === 'dark'
-              ? 'px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-400/50 text-emerald-300 text-xs font-bold flex items-center gap-1.5'
-              : 'px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-500/50 text-emerald-900 text-xs font-bold flex items-center gap-1.5'
-          }
-        >
+        <div className="px-3 py-1.5 rounded-xl bg-emerald-950/70 border border-emerald-400/50 text-emerald-300 text-xs font-bold flex items-center gap-1.5">
           <CheckCircle2 className="w-3.5 h-3.5" />
           <span>تم تثبيت معرض الكتب</span>
         </div>
@@ -61,7 +57,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       {guideMode && (
         <div
           dir="rtl"
-          className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setGuideMode(null)}
         >
           <div
@@ -78,7 +74,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <div>
                   <h3 className="text-lg font-black text-[#F3E5AB]">تثبيت تطبيق «معرض الكتب»</h3>
                   <p className="text-xs text-slate-300">
-                    أضف التطبيق إلى شاشتك الرئيسية للوصول السريع بأيقونة المعرض
+                    سيظهر التطبيق على شاشتك الرئيسية بأيقونة المعرض الذهبية
                   </p>
                 </div>
               </div>
@@ -118,7 +114,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     3
                   </span>
                   <span>
-                    اضغط <strong className="text-[#F3E5AB]">إضافة</strong> ليظهر التطبيق باسم «معرض الكتب»
+                    اضغط <strong className="text-[#F3E5AB]">إضافة</strong> ليتم التثبيت باسم «معرض الكتب»
                   </span>
                 </div>
               </div>
@@ -126,26 +122,33 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <div className="space-y-3 rounded-xl bg-[#0B1633]/80 border border-[#D4AF37]/25 p-4 text-sm">
                 <div className="flex items-start gap-2.5 text-slate-100">
                   <Smartphone className="w-4 h-4 text-[#D4AF37] shrink-0 mt-1" />
-                  <p className="leading-relaxed">
-                    للتثبيت المباشر على هاتفك أو جهازك باسم <strong className="text-[#F3E5AB]">معرض الكتب</strong>:
+                  <p className="leading-relaxed text-xs sm:text-sm">
+                    {isInIframe
+                      ? 'المتصفح يمنع نافذة التثبيت المباشر من داخل إطار المعاينة. افتح التطبيق في نافذة مستقلة ثم اضغط «تثبيت الآن» للتثبيت الفوري:'
+                      : 'اضغط على قائمة المتصفح (⋮) ثم اختر «تثبيت التطبيق / Install معرض الكتب» أو أيقونة التثبيت في شريط العنوان.'}
                   </p>
                 </div>
-                <ul className="space-y-2 text-xs sm:text-sm text-slate-200 pr-2">
-                  <li>1. افتح رابط التطبيق في نافذة متصفح Chrome أو Edge مستقلة.</li>
-                  <li>2. اضغط على أيقونة التثبيت في شريط العنوان أو قائمة المتصفح (⋮).</li>
-                  <li>
-                    3. اختر <strong className="text-[#F3E5AB]">تثبيت التطبيق (Install)</strong> وسيظهر بأيقونة معرض الكتب الذهبية.
-                  </li>
-                </ul>
+
+                {isInIframe && (
+                  <a
+                    href={currentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#C89B2B] text-[#05070E] font-black text-xs flex items-center justify-center gap-2 hover:brightness-105"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>فتح التطبيق في نافذة مستقلة للتثبيت</span>
+                  </a>
+                )}
               </div>
             )}
 
             <button
               type="button"
               onClick={() => setGuideMode(null)}
-              className="w-full py-2.5 rounded-xl bg-[#D4AF37] text-[#05070E] font-black text-sm hover:brightness-105 cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-[#0B1633] border border-slate-700 text-slate-200 font-bold text-sm hover:border-[#D4AF37] cursor-pointer"
             >
-              حسناً، فهمت
+              إغلاق
             </button>
           </div>
         </div>
