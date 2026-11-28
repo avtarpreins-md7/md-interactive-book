@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Upload,
@@ -15,7 +15,9 @@ import {
   Download,
   FileUp,
 } from 'lucide-react';
-import { AppUser, BookSummary, BookVisibility } from '../types';
+import { signInWithPopup } from 'firebase/auth';
+import { auth, googleProvider } from '../firebase';
+import { AppUser, BookSourceFormat, BookSummary, BookVisibility } from '../types';
 import { parseEpubFile, ParsedEpubChapter } from '../utils/epubParser';
 import { parsePdfFile } from '../utils/pdfParser';
 import { parseTextOrWordFile } from '../utils/textSourceParser';
@@ -26,11 +28,20 @@ import {
   triggerBlobDownload,
 } from '../utils/bookConverter';
 import { resizeCoverImageToJpeg } from '../utils/imageResize';
-import { createBookWithChapters, updateBookPrivacy } from '../utils/firestoreService';
+import {
+  createBookWithChapters,
+  getUserProfile,
+  saveUserProfile,
+  updateBookPrivacy,
+} from '../utils/firestoreService';
+
+export type UploadModalStartMode = 'choose' | 'file' | 'text';
 
 interface UploadEpubModalProps {
   isOpen: boolean;
-  author: AppUser;
+  initialMode?: UploadModalStartMode;
+  author: AppUser | null;
+  onAuthorReady: (user: AppUser) => void;
   onClose: () => void;
   onUploadedAndConfigured: (book: BookSummary) => void;
 }
@@ -40,11 +51,13 @@ type OutputFormat = 'PDF' | 'EPUB';
 
 export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
   isOpen,
+  initialMode = 'choose',
   author,
+  onAuthorReady,
   onClose,
   onUploadedAndConfigured,
 }) => {
-  const [step, setStep] = useState<ModalStep>('choose');
+  const [step, setStep] = useState<ModalStep>(initialMode);
 
   // Shared metadata & state
   const [bookTitle, setBookTitle] = useState('');
@@ -55,6 +68,8 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
 
   // Ready file (EPUB / PDF) state
   const [sourceFileName, setSourceFileName] = useState('');
+  const [rawUploadedFile, setRawUploadedFile] = useState<File | null>(null);
+  const [uploadedFormat, setUploadedFormat] = useState<'epub' | 'pdf'>('epub');
   const [parsing, setParsing] = useState(false);
   const [chapterMode, setChapterMode] = useState<'multi' | 'single'>('multi');
   const [singleChapterName, setSingleChapterName] = useState('الفصل الأول');
@@ -70,8 +85,20 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
   const [convertedFilename, setConvertedFilename] = useState('');
 
   // Privacy step state
+  const [activeAuthor, setActiveAuthor] = useState<AppUser | null>(author);
   const [uploadedBook, setUploadedBook] = useState<BookSummary | null>(null);
   const [updatingPrivacy, setUpdatingPrivacy] = useState(false);
+
+  useEffect(() => {
+    setActiveAuthor(author);
+  }, [author]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep(initialMode);
+      setError(null);
+    }
+  }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
 
@@ -83,6 +110,8 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
     setSaving(false);
     setError(null);
     setSourceFileName('');
+    setRawUploadedFile(null);
+    setUploadedFormat('epub');
     setParsing(false);
     setChapterMode('multi');
     setSingleChapterName('الفصل الأول');
@@ -103,6 +132,38 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
     onClose();
   };
 
+  /**
+   * Ensures there is an authenticated Google account with `role: 'author'` in Firestore
+   * before writing any book document, so Firestore Security Rules (`isAuthorUser`) pass.
+   */
+  const ensureVerifiedAuthor = async (): Promise<AppUser> => {
+    let fbUser = auth.currentUser;
+    if (!fbUser) {
+      const cred = await signInWithPopup(auth, googleProvider);
+      fbUser = cred.user;
+    }
+
+    const existing = await getUserProfile(fbUser.uid);
+    if (existing && existing.role === 'author') {
+      setActiveAuthor(existing);
+      onAuthorReady(existing);
+      return existing;
+    }
+
+    const ensured = await saveUserProfile({
+      uid: fbUser.uid,
+      name: existing?.name || fbUser.displayName || 'مؤلف',
+      email: existing?.email || fbUser.email || '',
+      role: 'author',
+      hasPreviousBooks: existing?.hasPreviousBooks ?? false,
+      previousBooksNote: existing?.previousBooksNote || '',
+      bio: existing?.bio || '',
+    });
+    setActiveAuthor(ensured);
+    onAuthorReady(ensured);
+    return ensured;
+  };
+
   const handleReadyFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -118,6 +179,8 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
     setError(null);
     setParsing(true);
     setSourceFileName(file.name);
+    setRawUploadedFile(file);
+    setUploadedFormat(isEpub ? 'epub' : 'pdf');
     try {
       const parsed = isEpub ? await parseEpubFile(file) : await parsePdfFile(file);
       setBookTitle((prev) => prev.trim() || parsed.title);
@@ -229,19 +292,29 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
 
     setSaving(true);
     try {
-      const created = await createBookWithChapters(author, {
+      const verifiedAuthor = await ensureVerifiedAuthor();
+      const created = await createBookWithChapters(verifiedAuthor, {
         title: bookTitle.trim(),
         description: description.trim(),
         coverDataUrl,
         visibility: 'private',
         chapters: finalChapters,
+        sourceFile: rawUploadedFile,
+        sourceFilename: sourceFileName,
+        sourceFormat: uploadedFormat,
       });
       setConvertedBlob(null);
       setConvertedFilename('');
       setUploadedBook(created);
       setStep('privacy');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر حفظ الكتاب.');
+      setError(
+        err instanceof Error && err.message.includes('popup-closed')
+          ? 'يلزم إتمام تسجيل الدخول بحساب Google لحفظ الكتاب في Firebase.'
+          : err instanceof Error
+          ? err.message
+          : 'تعذر حفظ الكتاب في Firebase.'
+      );
     } finally {
       setSaving(false);
     }
@@ -263,30 +336,33 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
 
     setSaving(true);
     try {
+      const verifiedAuthor = await ensureVerifiedAuthor();
       const structuredChapters = convertRawTextToChapters(
         rawText,
         defaultTextChapterTitle.trim() || 'الفصل الأول'
       );
 
       const safeFileBase = cleanTitle.replace(/[\\/:*?"<>|]/g, '_');
+      const generatedName = `${safeFileBase}.${outputFormat.toLowerCase()}`;
       const blob =
         outputFormat === 'EPUB'
           ? await generateEpubBlob({
               title: cleanTitle,
-              authorName: author.name,
+              authorName: verifiedAuthor.name,
               description: description.trim(),
               coverDataUrl,
               chapters: structuredChapters,
             })
           : await generatePdfBlob({
               title: cleanTitle,
-              authorName: author.name,
+              authorName: verifiedAuthor.name,
               description: description.trim(),
               coverDataUrl,
               chapters: structuredChapters,
             });
 
-      const created = await createBookWithChapters(author, {
+      const formatKey: BookSourceFormat = outputFormat === 'EPUB' ? 'text-epub' : 'text-pdf';
+      const created = await createBookWithChapters(verifiedAuthor, {
         title: cleanTitle,
         description: description.trim(),
         coverDataUrl,
@@ -295,14 +371,23 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
           title: ch.title,
           paragraphs: ch.paragraphs,
         })),
+        sourceFile: blob,
+        sourceFilename: generatedName,
+        sourceFormat: formatKey,
       });
 
       setConvertedBlob(blob);
-      setConvertedFilename(`${safeFileBase}.${outputFormat.toLowerCase()}`);
+      setConvertedFilename(generatedName);
       setUploadedBook(created);
       setStep('privacy');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حدث خطأ أثناء تحويل النص إلى كتاب.');
+      setError(
+        err instanceof Error && err.message.includes('popup-closed')
+          ? 'يلزم إتمام تسجيل الدخول بحساب Google لحفظ الكتاب في Firebase.'
+          : err instanceof Error
+          ? err.message
+          : 'حدث خطأ أثناء تحويل النص إلى كتاب.'
+      );
     } finally {
       setSaving(false);
     }
@@ -310,10 +395,11 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
 
   const handlePickPrivacy = async (visibility: BookVisibility) => {
     if (!uploadedBook) return;
+    const ownerUid = activeAuthor?.uid || uploadedBook.authorId;
     setUpdatingPrivacy(true);
     setError(null);
     try {
-      await updateBookPrivacy(uploadedBook.id, author.uid, visibility);
+      await updateBookPrivacy(uploadedBook.id, ownerUid, visibility);
       const finalizedBook: BookSummary = { ...uploadedBook, visibility };
       onUploadedAndConfigured(finalizedBook);
       handleClose();
@@ -346,11 +432,11 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
             <p className="text-xs text-slate-300 mt-1">
               {step === 'choose' && 'اختر الطريقة المناسبة لإضافة كتابك إلى معرض الكتب:'}
               {step === 'file' &&
-                'ارفع ملف EPUB أو PDF وصورة الغلاف — التطبيق يحوّل الكتاب ويجهزه للعرض تلقائياً.'}
+                'ارفع ملف EPUB أو PDF وصورة الغلاف — التطبيق يحوّل الكتاب ويحفظه في Firebase للعرض فوراً.'}
               {step === 'text' &&
                 'اكتب النص أو ارفع ملف Word / TXT وحوّله داخل التطبيق إلى PDF أو EPUB مع الحفاظ على التنسيق.'}
               {step === 'privacy' &&
-                `تم تحويل وتجهيز «${uploadedBook?.title}» بنجاح. من يستطيع مشاهدة هذا الكتاب؟`}
+                `تم تحويل وحفظ «${uploadedBook?.title}» في المعرض بنجاح. من يستطيع مشاهدة هذا الكتاب؟`}
             </p>
           </div>
           <button
@@ -382,7 +468,7 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
                 لديك كتاب جاهز بصيغة EPUB أو PDF؟ ارفعه الآن وسيقوم التطبيق بتحويله وتقسيم فصوله
-                وعرضه مباشرة.
+                وعرضه مباشرة في المعرض.
               </p>
             </button>
 
@@ -402,7 +488,7 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
                 اكتب النص أو ارفع ملف Word (.docx) أو TXT، واختر صيغة الإخراج (PDF أو EPUB)
-                لتحويله فوراً داخل التطبيق.
+                لتحويله وحفظه فوراً داخل التطبيق.
               </p>
             </button>
           </div>
@@ -592,6 +678,12 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
               )}
             </div>
 
+            {!activeAuthor && (
+              <div className="rounded-xl bg-[#0B1633] border border-[#D4AF37]/40 px-3.5 py-2 text-[11px] text-[#F3E5AB]">
+                سيُطلب منك تأكيد حساب Google عند الضغط على زر الحفظ لإيداع الكتاب باسمك في Firebase.
+              </div>
+            )}
+
             {error && (
               <div className="rounded-xl bg-rose-950/60 border border-rose-500/60 px-3.5 py-2 text-xs text-rose-200 font-semibold">
                 {error}
@@ -606,7 +698,7 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
               {saving ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>جاري الحفظ في المعرض...</span>
+                  <span>جاري الحفظ في Firebase وتجهيز الكتاب...</span>
                 </>
               ) : (
                 <>
@@ -780,6 +872,12 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
               </div>
             </div>
 
+            {!activeAuthor && (
+              <div className="rounded-xl bg-[#0B1633] border border-[#D4AF37]/40 px-3.5 py-2 text-[11px] text-[#F3E5AB]">
+                سيُطلب منك تأكيد حساب Google عند الضغط على «تحويل» لحفظ الكتاب باسمك في Firebase.
+              </div>
+            )}
+
             {error && (
               <div className="rounded-xl bg-rose-950/60 border border-rose-500/60 px-3.5 py-2 text-xs text-rose-200 font-semibold">
                 {error}
@@ -794,7 +892,7 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
               {saving ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>جاري تحويل النص وتجهيز {outputFormat}...</span>
+                  <span>جاري التحويل إلى {outputFormat} والحفظ في Firebase...</span>
                 </>
               ) : (
                 <>
@@ -811,7 +909,7 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
           <div className="space-y-4">
             <div className="rounded-xl bg-emerald-950/40 border border-emerald-500/40 px-4 py-3 flex items-center gap-2.5 text-xs text-emerald-200">
               <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-              <span>تم تحويل الكتاب وتجهيزه للعرض بنجاح! اختر الآن خصوصية الكتاب:</span>
+              <span>تم تحويل الكتاب وحفظه في المعرض بنجاح! اختر الآن خصوصية الكتاب:</span>
             </div>
 
             {convertedBlob && convertedFilename && (

@@ -13,6 +13,8 @@ export interface AppUser {
 
 export type BookVisibility = 'public' | 'private';
 
+export type BookSourceFormat = 'epub' | 'pdf' | 'text-pdf' | 'text-epub';
+
 export interface BookChapter {
   id: string;
   title: string;
@@ -40,6 +42,8 @@ export interface BookSummary {
   authorName: string;
   description: string;
   coverDataUrl: string;
+  fileUrl?: string;
+  sourceFormat?: BookSourceFormat;
   visibility: BookVisibility;
   chaptersCount: number;
   chapterTitles: string[];

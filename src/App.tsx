@@ -9,6 +9,10 @@ import {
   Lock,
   Loader2,
   ArrowLeft,
+  Upload,
+  Sparkles,
+  ArrowRight,
+  Trash2,
 } from 'lucide-react';
 import { onAuthStateChanged, signOut, User as FirebaseUser } from 'firebase/auth';
 import { auth } from './firebase';
@@ -23,12 +27,13 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { AuthModal } from './components/AuthModal';
-import { UploadEpubModal } from './components/UploadEpubModal';
+import { UploadEpubModal, UploadModalStartMode } from './components/UploadEpubModal';
 import { BookDetailsAndReader } from './components/BookDetailsAndReader';
 import { AuthorProfileView } from './components/AuthorProfileView';
 
 type ActiveView =
   | { type: 'catalog' }
+  | { type: 'publisher' }
   | { type: 'book'; bookId: string }
   | { type: 'profile' };
 
@@ -37,7 +42,6 @@ function ExhibitionApp() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
 
-  // Entry choice gate ("هل أنت كاتب أم قارئ؟") until user signs in OR picks "أنا قارئ"
   const [enteredAsGuestReader, setEnteredAsGuestReader] = useState(false);
 
   const [books, setBooks] = useState<BookSummary[]>([]);
@@ -47,12 +51,19 @@ function ExhibitionApp() {
   const [view, setView] = useState<ActiveView>({ type: 'catalog' });
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authInitialRole, setAuthInitialRole] = useState<UserRole | null>(null);
+
   const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadInitialMode, setUploadInitialMode] = useState<UploadModalStartMode>('choose');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 4000);
+  }, []);
+
+  const openUploadModal = useCallback((mode: UploadModalStartMode = 'choose') => {
+    setUploadInitialMode(mode);
+    setShowUploadModal(true);
   }, []);
 
   const refreshBooks = useCallback(async (profile: AppUser | null) => {
@@ -74,10 +85,6 @@ function ExhibitionApp() {
         try {
           const profile = await getUserProfile(fbUser.uid);
           setCurrentUser(profile);
-          if (!profile) {
-            // User signed in with Google, still needs to fill writer/reader details
-            setShowAuthModal(true);
-          }
           await refreshBooks(profile);
         } catch {
           setCurrentUser(null);
@@ -129,10 +136,11 @@ function ExhibitionApp() {
   };
 
   const handleBookUploaded = (book: BookSummary) => {
-    setBooks((prev) => [book, ...prev]);
+    setBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
+    setEnteredAsGuestReader(true);
     setView({ type: 'book', bookId: book.id });
     showToast(
-      `تم تجهيز «${book.title}» (${book.visibility === 'public' ? 'عرض للجميع' : 'خاص بي أنا'}).`
+      `تم حفظ «${book.title}» في Firebase (${book.visibility === 'public' ? 'عرض للجميع' : 'خاص بي أنا'}).`
     );
   };
 
@@ -157,7 +165,8 @@ function ExhibitionApp() {
     setShowAuthModal(true);
   };
 
-  const showWelcomeGate = authReady && !currentUser && !enteredAsGuestReader && view.type === 'catalog';
+  const showWelcomeGate =
+    authReady && !currentUser && !enteredAsGuestReader && view.type === 'catalog';
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#05070E] text-white flex flex-col">
@@ -171,7 +180,7 @@ function ExhibitionApp() {
         }}
       />
 
-      {/* Top Navigation Header */}
+      {/* Top Navigation Header (Unconditional: "ارفع كتاب جديد" & "بوابة الناشر" always visible) */}
       <header className="sticky top-0 z-40 bg-[#070B17]/95 backdrop-blur-md border-b border-[#D4AF37]/30">
         <div className="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <button
@@ -196,16 +205,27 @@ function ExhibitionApp() {
           <div className="flex items-center gap-2 flex-wrap">
             <PWAInstallButton variant="dark" />
 
-            {currentUser?.role === 'author' && (
-              <button
-                type="button"
-                onClick={() => setShowUploadModal(true)}
-                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#C89B2B] text-[#05070E] font-black text-xs flex items-center gap-1.5 hover:brightness-105 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>ارفع كتاب جديد</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setView({ type: 'publisher' })}
+              className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
+                view.type === 'publisher'
+                  ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F3E5AB]'
+                  : 'bg-[#0B1633] border-[#D4AF37]/45 hover:border-[#D4AF37] text-[#F3E5AB]'
+              }`}
+            >
+              <PenTool className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>بوابة الناشر</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openUploadModal('choose')}
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-xs flex items-center gap-1.5 hover:brightness-105 cursor-pointer shadow-md"
+            >
+              <Plus className="w-4 h-4" />
+              <span>ارفع كتاب جديد</span>
+            </button>
 
             {currentUser ? (
               <button
@@ -246,8 +266,187 @@ function ExhibitionApp() {
             <Loader2 className="w-5 h-5 animate-spin" />
             <span className="text-sm font-bold">جاري تشغيل المعرض...</span>
           </div>
+        ) : view.type === 'publisher' ? (
+          /* Dedicated Publisher Portal ("بوابة الناشر") */
+          <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setEnteredAsGuestReader(true);
+                  setView({ type: 'catalog' });
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#0B1633] border border-slate-700 hover:border-[#D4AF37] text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowRight className="w-4 h-4" />
+                <span>العودة للمعرض</span>
+              </button>
+
+              {!currentUser && (
+                <button
+                  type="button"
+                  onClick={() => openRoleAuth('author')}
+                  className="px-4 py-2 rounded-xl bg-[#0B1633] border border-[#D4AF37]/60 text-[#F3E5AB] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <PenTool className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  <span>تسجيل بيانات الكاتب / المؤلف</span>
+                </button>
+              )}
+            </div>
+
+            <section className="rounded-2xl bg-[#070B17] border border-[#D4AF37]/45 p-6 space-y-5 shadow-2xl">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="text-2xl font-black text-[#F3E5AB]">بوابة الناشر</h2>
+                  <p className="text-xs sm:text-sm text-slate-300">
+                    ارفع كتاباً جاهزاً (EPUB / PDF) أو حوّل نصوصك إلى كتاب محفوظ في Firebase
+                    ويعرض فوراً في المعرض.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openUploadModal('choose')}
+                  className="px-5 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-sm flex items-center gap-2 hover:brightness-105 cursor-pointer shadow-lg"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>ارفع كتاب جديد</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <button
+                  type="button"
+                  onClick={() => openUploadModal('file')}
+                  className="rounded-2xl bg-[#0B1633] hover:bg-[#10204A] border-2 border-[#D4AF37]/60 hover:border-[#D4AF37] p-5 text-right space-y-2.5 transition-all cursor-pointer"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/60 flex items-center justify-center text-[#F3E5AB]">
+                    <Upload className="w-5 h-5" />
+                  </div>
+                  <div className="text-base font-black text-[#F3E5AB]">
+                    رفع ملف جاهز EPUB / PDF
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    ارفع ملف EPUB أو PDF جاهز مع الغلاف واسم الكتاب وسيقوم التطبيق بتحويله وحفظه
+                    مباشرة.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openUploadModal('text')}
+                  className="rounded-2xl bg-[#0B1633] hover:bg-[#10204A] border-2 border-emerald-500/50 hover:border-emerald-400 p-5 text-right space-y-2.5 transition-all cursor-pointer"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-400/50 flex items-center justify-center text-emerald-300">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div className="text-base font-black text-emerald-300">
+                    محول النصوص لكتاب (Word / TXT / نص)
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    اكتب النص أو ارفع ملف Word (.docx) أو TXT وحوّله داخل التطبيق إلى PDF أو EPUB.
+                  </p>
+                </button>
+              </div>
+            </section>
+
+            {/* Author's Uploaded Books List in Publisher Portal */}
+            <section className="rounded-2xl bg-[#070B17] border border-slate-800 p-5 space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h3 className="text-base font-black text-[#F3E5AB]">
+                  كتبي في المعرض ({myBooks.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => openUploadModal('choose')}
+                  className="text-xs font-bold text-[#F3E5AB] hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  <span>ارفع كتاب جديد</span>
+                </button>
+              </div>
+
+              {myBooks.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  لا توجد كتب مسجلة بحسابك بعد. اضغط على «ارفع كتاب جديد» للبدء فوراً.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {myBooks.map((b) => (
+                    <div
+                      key={b.id}
+                      className="rounded-xl bg-[#0B1633]/80 border border-slate-800 p-3.5 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setView({ type: 'book', bookId: b.id })}
+                        className="flex items-center gap-3 text-right cursor-pointer group"
+                      >
+                        <div className="w-11 h-14 rounded-lg overflow-hidden bg-[#070B17] border border-[#D4AF37]/40 shrink-0 flex items-center justify-center">
+                          {b.coverDataUrl ? (
+                            <img
+                              src={b.coverDataUrl}
+                              alt={b.title}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <BookOpen className="w-5 h-5 text-[#D4AF37]" />
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-sm font-black text-white group-hover:text-[#F3E5AB]">
+                            {b.title}
+                          </div>
+                          <div className="text-[11px] text-slate-400">{b.chaptersCount} فصل</div>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleTogglePrivacy(
+                              b.id,
+                              b.visibility === 'public' ? 'private' : 'public'
+                            )
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
+                            b.visibility === 'public'
+                              ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300'
+                              : 'bg-slate-900 border-slate-600 text-slate-200'
+                          }`}
+                        >
+                          {b.visibility === 'public' ? (
+                            <>
+                              <Globe className="w-3.5 h-3.5" />
+                              <span>عرض للجميع</span>
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>خاص بي أنا</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBook(b.id)}
+                          className="p-2 rounded-lg bg-rose-950/50 border border-rose-500/30 text-rose-300 hover:bg-rose-900/60 cursor-pointer"
+                          title="حذف الكتاب"
+                          aria-label="حذف الكتاب"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
         ) : showWelcomeGate ? (
-          /* Clean Welcome Gate: هل أنت كاتب أم قارئ؟ */
+          /* Welcome Gate: هل أنت كاتب أم قارئ؟ + direct "ارفع كتاب جديد" access */
           <div className="max-w-3xl mx-auto px-4 py-10 space-y-6">
             <div className="text-center space-y-2">
               <img
@@ -259,14 +458,14 @@ function ExhibitionApp() {
                 مرحباً بك في معرض الكتب
               </h2>
               <p className="text-sm text-slate-300">
-                هل أنت كاتب أم قارئ؟ اختر صفتك للمتابعة:
+                هل أنت كاتب أم قارئ؟ اختر صفتك أو ابدأ برفع كتابك مباشرة:
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <button
                 type="button"
-                onClick={() => openRoleAuth('author')}
+                onClick={() => setView({ type: 'publisher' })}
                 className="group rounded-2xl bg-[#070B17] hover:bg-[#0B1633] border-2 border-[#D4AF37]/70 hover:border-[#D4AF37] p-6 text-right space-y-3 transition-all cursor-pointer shadow-xl"
               >
                 <div className="w-12 h-12 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/60 flex items-center justify-center text-[#F3E5AB]">
@@ -274,11 +473,11 @@ function ExhibitionApp() {
                 </div>
                 <div className="text-xl font-black text-[#F3E5AB]">أنا كاتب / مؤلف</div>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  سجّل حسابك وبياناتك ككاتب، وارفع كتبك (EPUB / PDF) أو حوّل نصوصك إلى كتاب
-                  مباشرة من ملفك الشخصي مع التحكم في الخصوصية.
+                  افتح بوابة الناشر لرفع كتبك (EPUB / PDF) أو تحويل النصوص إلى كتب مع التحكم في
+                  الخصوصية ومتابعة تعليقات القراء.
                 </p>
                 <div className="pt-2 text-xs font-black text-[#D4AF37] flex items-center gap-1 group-hover:gap-2 transition-all">
-                  <span>إنشاء حساب كاتب الآن</span>
+                  <span>دخول بوابة الناشر</span>
                   <ArrowLeft className="w-4 h-4" />
                 </div>
               </button>
@@ -302,6 +501,17 @@ function ExhibitionApp() {
                 </div>
               </button>
             </div>
+
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => openUploadModal('choose')}
+                className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-sm inline-flex items-center gap-2 hover:brightness-105 cursor-pointer shadow-lg"
+              >
+                <Plus className="w-4 h-4" />
+                <span>ارفع كتاب جديد الآن (EPUB / PDF أو تحويل نص)</span>
+              </button>
+            </div>
           </div>
         ) : view.type === 'book' ? (
           <BookDetailsAndReader
@@ -321,7 +531,7 @@ function ExhibitionApp() {
             myBooks={myBooks}
             onBack={() => setView({ type: 'catalog' })}
             onLogout={handleLogout}
-            onOpenUpload={() => setShowUploadModal(true)}
+            onOpenUpload={() => openUploadModal('choose')}
             onBecomeAuthor={() => openRoleAuth('author')}
             onOpenBook={(bookId) => setView({ type: 'book', bookId })}
             onTogglePrivacy={handleTogglePrivacy}
@@ -366,42 +576,35 @@ function ExhibitionApp() {
                   <BookOpen className="w-8 h-8" />
                 </div>
 
-                {currentUser?.role === 'author' ? (
-                  <>
-                    <div className="space-y-2">
-                      <h2 className="text-2xl font-black text-[#F3E5AB]">المعرض جاهز لكتبك</h2>
-                      <p className="text-sm text-slate-300 leading-relaxed">
-                        لا توجد كتب مرفوعة بعد. اضغط على «ارفع كتاب جديد» لرفع ملف EPUB / PDF أو
-                        تحويل نص لكتاب وإضافته للمعرض فوراً.
-                      </p>
-                    </div>
+                <div className="space-y-2">
+                  <h2 className="text-2xl font-black text-[#F3E5AB]">المعرض جاهز للكتب</h2>
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    لا توجد كتب منشورة حتى الآن. اضغط على «ارفع كتاب جديد» لرفع ملف EPUB / PDF أو
+                    تحويل نص لكتاب وإضافته للمعرض فوراً.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openUploadModal('choose')}
+                    className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-sm inline-flex items-center gap-2 hover:brightness-105 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>ارفع كتاب جديد</span>
+                  </button>
+
+                  {!currentUser && (
                     <button
                       type="button"
-                      onClick={() => setShowUploadModal(true)}
-                      className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-sm inline-flex items-center gap-2 hover:brightness-105 cursor-pointer"
+                      onClick={() => openRoleAuth('author')}
+                      className="px-5 py-3 rounded-xl bg-[#0B1633] border border-[#D4AF37]/60 text-[#F3E5AB] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Plus className="w-4 h-4" />
-                      <span>ارفع كتاب جديد</span>
+                      <PenTool className="w-4 h-4 text-[#D4AF37]" />
+                      <span>التسجيل ككاتب / مؤلف</span>
                     </button>
-                  </>
-                ) : (
-                  <div className="space-y-3">
-                    <h2 className="text-xl font-black text-[#F3E5AB]">المعرض فارغ حالياً</h2>
-                    <p className="text-sm text-slate-300">
-                      لا توجد كتب منشورة للعامة حتى الآن.
-                    </p>
-                    {!currentUser && (
-                      <button
-                        type="button"
-                        onClick={() => openRoleAuth('author')}
-                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#C89B2B] text-[#05070E] font-black text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <PenTool className="w-4 h-4" />
-                        <span>التسجيل ككاتب / مؤلف</span>
-                      </button>
-                    )}
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             ) : filteredBooks.length === 0 ? (
               <div className="text-center py-12 text-sm text-slate-400">
@@ -410,7 +613,8 @@ function ExhibitionApp() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {filteredBooks.map((book) => {
-                  const isMine = currentUser?.uid === book.authorId && currentUser?.role === 'author';
+                  const isMine =
+                    currentUser?.uid === book.authorId && currentUser?.role === 'author';
                   return (
                     <article
                       key={book.id}
@@ -486,14 +690,19 @@ function ExhibitionApp() {
         onSuccess={handleAuthSuccess}
       />
 
-      {currentUser?.role === 'author' && (
-        <UploadEpubModal
-          isOpen={showUploadModal}
-          author={currentUser}
-          onClose={() => setShowUploadModal(false)}
-          onUploadedAndConfigured={handleBookUploaded}
-        />
-      )}
+      {/* Always mounted unconditionally so clicking any "ارفع كتاب جديد" or "ارفع كتابك الآن" button opens it immediately */}
+      <UploadEpubModal
+        isOpen={showUploadModal}
+        initialMode={uploadInitialMode}
+        author={currentUser}
+        onAuthorReady={(user) => {
+          setCurrentUser(user);
+          setEnteredAsGuestReader(true);
+          refreshBooks(user);
+        }}
+        onClose={() => setShowUploadModal(false)}
+        onUploadedAndConfigured={handleBookUploaded}
+      />
     </div>
   );
 }

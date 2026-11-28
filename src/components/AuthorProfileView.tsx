@@ -107,7 +107,7 @@ export const AuthorProfileView: React.FC<AuthorProfileViewProps> = ({
             </div>
           </div>
 
-          {user.role === 'author' ? (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onOpenUpload}
@@ -116,16 +116,18 @@ export const AuthorProfileView: React.FC<AuthorProfileViewProps> = ({
               <Plus className="w-4 h-4" />
               <span>ارفع كتابك الآن</span>
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onBecomeAuthor}
-              className="px-4 py-2.5 rounded-xl bg-[#0B1633] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[#F3E5AB] font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <PenTool className="w-4 h-4 text-[#D4AF37]" />
-              <span>التسجيل ككاتب / مؤلف لرفع الكتب</span>
-            </button>
-          )}
+
+            {user.role !== 'author' && (
+              <button
+                type="button"
+                onClick={onBecomeAuthor}
+                className="px-4 py-2.5 rounded-xl bg-[#0B1633] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[#F3E5AB] font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <PenTool className="w-4 h-4 text-[#D4AF37]" />
+                <span>استكمال بيانات الكاتب</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {user.role === 'author' && (

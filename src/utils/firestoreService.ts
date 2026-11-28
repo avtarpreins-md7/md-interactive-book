@@ -10,11 +10,13 @@ import {
   serverTimestamp,
   Timestamp,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { db, storage, handleFirestoreError, OperationType } from '../firebase';
 import {
   AppUser,
   BookChapter,
   BookComment,
+  BookSourceFormat,
   BookSummary,
   BookVisibility,
   FullBook,
@@ -33,6 +35,29 @@ function makeSafeId(prefix: string): string {
       ? crypto.randomUUID().replace(/-/g, '')
       : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   return `${prefix}_${rand}`.slice(0, 64);
+}
+
+async function tryUploadBookFileToStorage(
+  authorUid: string,
+  bookId: string,
+  fileOrBlob: Blob,
+  filename: string
+): Promise<string> {
+  const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_') || `${bookId}.bin`;
+  const targetRef = storageRef(storage, `books/${authorUid}/${bookId}/${safeName}`);
+  try {
+    const uploadPromise = (async () => {
+      const snap = await uploadBytes(targetRef, fileOrBlob);
+      return await getDownloadURL(snap.ref);
+    })();
+    const timeoutPromise = new Promise<string>((_, reject) =>
+      setTimeout(() => reject(new Error('Storage upload timeout')), 6500)
+    );
+    const url = await Promise.race([uploadPromise, timeoutPromise]);
+    return url.slice(0, 1000);
+  } catch {
+    return '';
+  }
 }
 
 export async function getUserProfile(uid: string): Promise<AppUser | null> {
@@ -139,6 +164,8 @@ export async function fetchVisibleBooks(currentUser: AppUser | null): Promise<Bo
         authorName: d.authorName,
         description: d.description || '',
         coverDataUrl: d.coverDataUrl || '',
+        fileUrl: typeof d.fileUrl === 'string' ? d.fileUrl : '',
+        sourceFormat: d.sourceFormat as BookSourceFormat | undefined,
         visibility: d.visibility === 'private' ? 'private' : 'public',
         chaptersCount: Number(d.chaptersCount) || 1,
         chapterTitles: Array.isArray(d.chapterTitles) ? d.chapterTitles : [],
@@ -158,6 +185,8 @@ export async function fetchVisibleBooks(currentUser: AppUser | null): Promise<Bo
           authorName: d.authorName,
           description: d.description || '',
           coverDataUrl: d.coverDataUrl || '',
+          fileUrl: typeof d.fileUrl === 'string' ? d.fileUrl : '',
+          sourceFormat: d.sourceFormat as BookSourceFormat | undefined,
           visibility: d.visibility === 'private' ? 'private' : 'public',
           chaptersCount: Number(d.chaptersCount) || 1,
           chapterTitles: Array.isArray(d.chapterTitles) ? d.chapterTitles : [],
@@ -185,7 +214,6 @@ export async function fetchBookDetails(
     const d = bookSnap.data();
     const visibility: BookVisibility = d.visibility === 'private' ? 'private' : 'public';
 
-    // Chapters query aligned with Firestore rules (no get() in allow list)
     const chaptersCol = collection(db, 'books', bookId, 'chapters');
     const chaptersQuery =
       visibility === 'private' && currentUser
@@ -205,7 +233,6 @@ export async function fetchBookDetails(
       })
       .sort((a, b) => a.order - b.order);
 
-    // Comments query aligned with Firestore rules
     const commentsQuery =
       visibility === 'private' && currentUser
         ? query(
@@ -244,6 +271,8 @@ export async function fetchBookDetails(
       authorName: d.authorName,
       description: d.description || '',
       coverDataUrl: d.coverDataUrl || '',
+      fileUrl: typeof d.fileUrl === 'string' ? d.fileUrl : '',
+      sourceFormat: d.sourceFormat as BookSourceFormat | undefined,
       visibility,
       chaptersCount: Number(d.chaptersCount) || chapters.length,
       chapterTitles: Array.isArray(d.chapterTitles) ? d.chapterTitles : chapters.map((c) => c.title),
@@ -265,6 +294,9 @@ export async function createBookWithChapters(
     coverDataUrl: string;
     visibility: BookVisibility;
     chapters: { title: string; paragraphs: string[] }[];
+    sourceFile?: Blob | null;
+    sourceFilename?: string;
+    sourceFormat?: BookSourceFormat;
   }
 ): Promise<BookSummary> {
   const bookId = makeSafeId('book');
@@ -273,23 +305,36 @@ export async function createBookWithChapters(
   const cleanCover = input.coverDataUrl.slice(0, 500000);
   const cleanAuthorName = author.name.trim().slice(0, 80);
 
-  const boundedChapters = input.chapters.slice(0, 500).map((ch, idx) => ({
-    id: makeSafeId(`ch_${idx + 1}`),
-    title: (ch.title.trim() || `الفصل ${idx + 1}`).slice(0, 160),
-    order: idx,
-    paragraphs: ch.paragraphs
-      .filter((p) => typeof p === 'string' && p.trim().length > 0)
-      .slice(0, 2000)
-      .map((p) => p.trim().slice(0, 15000)),
-  })).filter((c) => c.paragraphs.length > 0);
+  const boundedChapters = input.chapters
+    .slice(0, 500)
+    .map((ch, idx) => ({
+      id: makeSafeId(`ch_${idx + 1}`),
+      title: (ch.title.trim() || `الفصل ${idx + 1}`).slice(0, 160),
+      order: idx,
+      paragraphs: ch.paragraphs
+        .filter((p) => typeof p === 'string' && p.trim().length > 0)
+        .slice(0, 2000)
+        .map((p) => p.trim().slice(0, 15000)),
+    }))
+    .filter((c) => c.paragraphs.length > 0);
 
   if (!cleanTitle) throw new Error('يرجى كتابة اسم الكتاب.');
-  if (boundedChapters.length === 0) throw new Error('لا يوجد نص مقروء داخل ملف EPUB.');
+  if (boundedChapters.length === 0) throw new Error('لا يوجد نص مقروء داخل الكتاب.');
 
   const chapterTitles = boundedChapters.map((c) => c.title);
 
+  // Attempt Firebase Storage upload for the source/converted file (graceful fallback if Storage bucket rules aren't configured)
+  const uploadedFileUrl =
+    input.sourceFile && input.sourceFilename
+      ? await tryUploadBookFileToStorage(
+          author.uid,
+          bookId,
+          input.sourceFile,
+          input.sourceFilename
+        )
+      : '';
+
   try {
-    // Firestore batch limit is 500 operations. Write book + up to 450 chapters in batch 1, then chunk if needed.
     const firstChunk = boundedChapters.slice(0, 450);
     const batch1 = writeBatch(db);
 
@@ -306,6 +351,8 @@ export async function createBookWithChapters(
     };
     if (cleanDesc) bookPayload.description = cleanDesc;
     if (cleanCover) bookPayload.coverDataUrl = cleanCover;
+    if (uploadedFileUrl) bookPayload.fileUrl = uploadedFileUrl;
+    if (input.sourceFormat) bookPayload.sourceFormat = input.sourceFormat;
 
     batch1.set(doc(db, 'books', bookId), bookPayload);
 
@@ -348,6 +395,8 @@ export async function createBookWithChapters(
       authorName: cleanAuthorName,
       description: cleanDesc,
       coverDataUrl: cleanCover,
+      fileUrl: uploadedFileUrl || undefined,
+      sourceFormat: input.sourceFormat,
       visibility: input.visibility,
       chaptersCount: boundedChapters.length,
       chapterTitles,
@@ -369,7 +418,11 @@ export async function updateBookPrivacy(
       query(collection(db, 'books', bookId, 'chapters'), where('authorId', '==', authorUid))
     );
     const commentsSnap = await getDocs(
-      query(collection(db, 'comments'), where('bookId', '==', bookId), where('authorId', '==', authorUid))
+      query(
+        collection(db, 'comments'),
+        where('bookId', '==', bookId),
+        where('authorId', '==', authorUid)
+      )
     );
 
     const refsToUpdate = [
@@ -407,7 +460,11 @@ export async function deleteBookCompletely(bookId: string, authorUid: string): P
       query(collection(db, 'books', bookId, 'chapters'), where('authorId', '==', authorUid))
     );
     const commentsSnap = await getDocs(
-      query(collection(db, 'comments'), where('bookId', '==', bookId), where('authorId', '==', authorUid))
+      query(
+        collection(db, 'comments'),
+        where('bookId', '==', bookId),
+        where('authorId', '==', authorUid)
+      )
     );
 
     const allRefs = [

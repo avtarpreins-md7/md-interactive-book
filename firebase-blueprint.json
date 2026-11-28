@@ -92,6 +92,14 @@
         "chapterTitles": {
           "type": "array"
         },
+        "fileUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "sourceFormat": {
+          "type": "string",
+          "enum": ["epub", "pdf", "text-pdf", "text-epub"]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

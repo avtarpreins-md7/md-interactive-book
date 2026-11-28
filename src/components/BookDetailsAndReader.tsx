@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Loader2,
   LogIn,
+  Download,
 } from 'lucide-react';
 import { AppUser, BookComment, BookVisibility, FullBook } from '../types';
 import {
@@ -499,6 +500,18 @@ export const BookDetailsAndReader: React.FC<BookDetailsAndReaderProps> = ({
               <BookOpen className="w-4 h-4" />
               <span>ابدأ القراءة الآن</span>
             </button>
+
+            {book.fileUrl && (
+              <a
+                href={book.fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-5 py-3 rounded-xl bg-[#0B1633] hover:bg-[#10204A] border border-[#D4AF37]/60 text-[#F3E5AB] font-extrabold text-sm flex items-center gap-2"
+              >
+                <Download className="w-4 h-4 text-[#D4AF37]" />
+                <span>تحميل الملف</span>
+              </a>
+            )}
           </div>
         </div>
       </div>

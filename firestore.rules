@@ -59,13 +59,15 @@ service cloud.firestore {
 
     function isValidBook(data) {
       return data.keys().hasAll(['id', 'title', 'authorId', 'authorName', 'visibility', 'chaptersCount', 'chapterTitles', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'title', 'authorId', 'authorName', 'description', 'coverDataUrl', 'visibility', 'chaptersCount', 'chapterTitles', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'authorId', 'authorName', 'description', 'coverDataUrl', 'fileUrl', 'sourceFormat', 'visibility', 'chaptersCount', 'chapterTitles', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && isValidId(data.authorId)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
         && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
         && (!('coverDataUrl' in data) || (data.coverDataUrl is string && data.coverDataUrl.size() <= 500000))
+        && (!('fileUrl' in data) || (data.fileUrl is string && data.fileUrl.size() <= 1000))
+        && (!('sourceFormat' in data) || (data.sourceFormat in ['epub', 'pdf', 'text-pdf', 'text-epub']))
         && data.visibility in ['public', 'private']
         && data.chaptersCount is int && data.chaptersCount >= 1 && data.chaptersCount <= 500
         && data.chapterTitles is list && data.chapterTitles.size() >= 1 && data.chapterTitles.size() <= 500 && data.chapterTitles[0] is string
@@ -157,7 +159,7 @@ service cloud.firestore {
             && incoming().authorId == existing().authorId
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['visibility', 'title', 'description', 'coverDataUrl', 'chaptersCount', 'chapterTitles', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['visibility', 'title', 'description', 'coverDataUrl', 'fileUrl', 'sourceFormat', 'chaptersCount', 'chapterTitles', 'updatedAt'])
           )
         );
       allow delete: if isVerifiedUser()
