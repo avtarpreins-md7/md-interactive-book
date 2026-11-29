@@ -15,7 +15,7 @@ import {
   Download,
   FileUp,
 } from 'lucide-react';
-import { signInWithPopup } from 'firebase/auth';
+import { signInWithRedirect } from 'firebase/auth';
 import { auth, googleProvider, formatGoogleAuthError } from '../firebase';
 import { AppUser, BookSourceFormat, BookSummary, BookVisibility } from '../types';
 import { parseEpubFile, ParsedEpubChapter } from '../utils/epubParser';
@@ -133,14 +133,14 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
   };
 
   /**
-   * Ensures there is an authenticated Google account with `role: 'author'` in Firestore
-   * before writing any book document, so Firestore Security Rules (`isAuthorUser`) pass.
+   * Ensures there is an authenticated Google account with `role: 'author'` in Firestore.
+   * Uses `signInWithRedirect` cleanly when not signed in yet.
    */
-  const ensureVerifiedAuthor = async (): Promise<AppUser> => {
-    let fbUser = auth.currentUser;
+  const ensureVerifiedAuthor = async (): Promise<AppUser | null> => {
+    const fbUser = auth.currentUser;
     if (!fbUser) {
-      const cred = await signInWithPopup(auth, googleProvider);
-      fbUser = cred.user;
+      await signInWithRedirect(auth, googleProvider);
+      return null;
     }
 
     const existing = await getUserProfile(fbUser.uid);
@@ -293,6 +293,7 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
     setSaving(true);
     try {
       const verifiedAuthor = await ensureVerifiedAuthor();
+      if (!verifiedAuthor) return;
       const created = await createBookWithChapters(verifiedAuthor, {
         title: bookTitle.trim(),
         description: description.trim(),
@@ -338,6 +339,7 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
     setSaving(true);
     try {
       const verifiedAuthor = await ensureVerifiedAuthor();
+      if (!verifiedAuthor) return;
       const structuredChapters = convertRawTextToChapters(
         rawText,
         defaultTextChapterTitle.trim() || 'الفصل الأول'

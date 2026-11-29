@@ -9,14 +9,10 @@ import {
   Check,
   AlertTriangle,
 } from 'lucide-react';
-import {
-  signInWithPopup,
-  signInWithRedirect,
-  User as FirebaseUser,
-} from 'firebase/auth';
+import { signInWithRedirect, User as FirebaseUser } from 'firebase/auth';
 import { auth, googleProvider, formatGoogleAuthError } from '../firebase';
 import { AppUser, UserRole } from '../types';
-import { getUserProfile, saveUserProfile } from '../utils/firestoreService';
+import { saveUserProfile } from '../utils/firestoreService';
 
 export const PENDING_AUTH_DRAFT_KEY = 'ketab_pending_profile_draft';
 
@@ -32,6 +28,8 @@ interface AuthModalProps {
   isOpen: boolean;
   initialRole?: UserRole | null;
   firebaseUser: FirebaseUser | null;
+  externalError?: string | null;
+  onEnterAsReader?: () => void;
   onClose: () => void;
   onSuccess: (user: AppUser) => void;
 }
@@ -40,6 +38,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   initialRole = null,
   firebaseUser,
+  externalError = null,
+  onEnterAsReader,
   onClose,
   onSuccess,
 }) => {
@@ -64,11 +64,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setHasPreviousBooks(false);
       setPreviousBooksNote('');
       setBio('');
-      setError(null);
+      setError(externalError || null);
       setUnauthorizedHost(null);
       setCopiedHost(false);
     }
-  }, [isOpen, initialRole, firebaseUser]);
+  }, [isOpen, initialRole, firebaseUser, externalError]);
 
   if (!isOpen) return null;
 
@@ -95,9 +95,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleSaveProfileOrSignIn = async (e: React.FormEvent) => {
+  const handleChooseReader = () => {
+    clearDraft();
+    onEnterAsReader?.();
+    onClose();
+  };
+
+  const handleSaveProfileOrRedirect = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedRole) return;
+    const role: UserRole = selectedRole || 'author';
 
     const cleanName = name.trim();
     if (cleanName.length < 2) {
@@ -110,58 +116,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
 
     try {
-      let activeUser = authUser || auth.currentUser;
+      const activeUser = authUser || auth.currentUser;
       if (!activeUser) {
-        saveDraftToSession(selectedRole);
-        const cred = await signInWithPopup(auth, googleProvider);
-        activeUser = cred.user;
-        setAuthUser(activeUser);
+        saveDraftToSession(role);
+        await signInWithRedirect(auth, googleProvider);
+        return;
       }
 
       const saved = await saveUserProfile({
         uid: activeUser.uid,
         name: cleanName,
         email: activeUser.email || '',
-        role: selectedRole,
-        hasPreviousBooks: selectedRole === 'author' ? hasPreviousBooks : false,
-        previousBooksNote:
-          selectedRole === 'author' && hasPreviousBooks ? previousBooksNote : '',
-        bio: selectedRole === 'author' ? bio : '',
+        role,
+        hasPreviousBooks: role === 'author' ? hasPreviousBooks : false,
+        previousBooksNote: role === 'author' && hasPreviousBooks ? previousBooksNote : '',
+        bio: role === 'author' ? bio : '',
       });
       clearDraft();
       onSuccess(saved);
       onClose();
     } catch (err) {
       const parsed = formatGoogleAuthError(err);
-      if (
-        parsed.code === 'auth/popup-blocked' ||
-        parsed.code === 'auth/operation-not-supported-in-this-environment'
-      ) {
-        if (selectedRole) saveDraftToSession(selectedRole);
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirErr) {
-          const redirParsed = formatGoogleAuthError(redirErr);
-          setError(redirParsed.message);
-          setUnauthorizedHost(redirParsed.unauthorizedHost || null);
-          return;
-        }
-      }
       setError(parsed.message);
       setUnauthorizedHost(parsed.unauthorizedHost || null);
-    } finally {
       setLoading(false);
     }
   };
 
-  const handleRedirectFallback = async () => {
-    if (!selectedRole) return;
+  const handleQuickRedirectLogin = async () => {
     setError(null);
     setUnauthorizedHost(null);
     setLoading(true);
     try {
-      saveDraftToSession(selectedRole);
+      clearDraft();
       await signInWithRedirect(auth, googleProvider);
     } catch (err) {
       const parsed = formatGoogleAuthError(err);
@@ -171,48 +158,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleQuickExistingLogin = async (role: UserRole) => {
-    setError(null);
-    setUnauthorizedHost(null);
-    setLoading(true);
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      const u = cred.user;
-      setAuthUser(u);
-      setSelectedRole(role);
-      const existingProfile = await getUserProfile(u.uid);
-      if (existingProfile) {
-        onSuccess(existingProfile);
-        onClose();
-        return;
-      }
-      setName((prev) => prev.trim() || u.displayName || '');
-    } catch (err) {
-      const parsed = formatGoogleAuthError(err);
-      if (parsed.code === 'auth/popup-blocked') {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirErr) {
-          const redirParsed = formatGoogleAuthError(redirErr);
-          setError(redirParsed.message);
-          setUnauthorizedHost(redirParsed.unauthorizedHost || null);
-          return;
-        }
-      }
-      setError(parsed.message);
-      setUnauthorizedHost(parsed.unauthorizedHost || null);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const copyHost = () => {
     if (!unauthorizedHost || !navigator.clipboard) return;
-    navigator.clipboard.writeText(unauthorizedHost).then(() => {
-      setCopiedHost(true);
-      setTimeout(() => setCopiedHost(false), 2500);
-    }).catch(() => {});
+    navigator.clipboard
+      .writeText(unauthorizedHost)
+      .then(() => {
+        setCopiedHost(true);
+        setTimeout(() => setCopiedHost(false), 2500);
+      })
+      .catch(() => {});
   };
 
   return (
@@ -232,14 +186,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 ? 'هل أنت كاتب أم قارئ؟'
                 : selectedRole === 'author'
                 ? 'بيانات تسجيل الكاتب / المؤلف'
-                : 'بيانات حساب القارئ'}
+                : 'تسجيل الدخول لكتابة تعليق'}
             </h2>
             <p className="text-xs text-slate-300 mt-1">
               {!selectedRole
-                ? 'اختر صفتك لإظهار نموذج تسجيل البيانات — لا توجد أي حسابات وهمية.'
+                ? 'اختر صفتك — القارئ يدخل فوراً بدون Google، والكاتب يسجل عبر Google Redirect.'
                 : selectedRole === 'author'
-                ? 'أدخل بياناتك ككاتب ثم أكّد حساب Google لحفظ ملفك ورفع كتبك.'
-                : 'أدخل اسمك ثم أكّد حساب Google للقراءة وكتابة التعليقات.'}
+                ? 'أدخل بياناتك ككاتب ثم اضغط المتابعة بحساب Google (إعادة التوجيه).'
+                : 'سجّل اسمك وتابع بحساب Google للمشاركة بالتعليقات والتقييمات.'}
             </p>
           </div>
           <button
@@ -252,7 +206,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        {/* Step 1: Role Chooser (Opens Registration Form Immediately upon selection!) */}
+        {/* Step 1: Role Chooser — "أنا قارئ" enters directly without Google; "أنا كاتب" opens registration form + Redirect */}
         {!selectedRole ? (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -270,17 +224,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
                 <div className="text-base font-black text-[#F3E5AB]">أنا كاتب / مؤلف</div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  إدخال بيانات الكاتب (الاسم، هل ألّفت كتباً سابقة، النبذة) ثم الحفظ بحساب Google.
+                  إدخال بيانات الكاتب والتسجيل عبر Google Redirect لرفع كتبك ومتابعة الآراء.
                 </p>
               </button>
 
               <button
                 type="button"
-                onClick={() => {
-                  setError(null);
-                  setUnauthorizedHost(null);
-                  setSelectedRole('reader');
-                }}
+                onClick={handleChooseReader}
                 className="rounded-2xl bg-[#0B1633] hover:bg-[#10204A] border-2 border-slate-700 hover:border-[#D4AF37] p-5 text-right space-y-2.5 transition-all cursor-pointer"
               >
                 <div className="w-11 h-11 rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center text-slate-100">
@@ -288,7 +238,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
                 <div className="text-base font-black text-white">أنا قارئ</div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  تسجيل اسم القارئ لقراءة الكتب وإضافة تعليقاتك وتقييماتك.
+                  دخول مباشر للمعرض لقراءة جميع الكتب المنشورة بدون تسجيل دخول في Google.
                 </p>
               </button>
             </div>
@@ -296,43 +246,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <button
               type="button"
               disabled={loading}
-              onClick={() => handleQuickExistingLogin('author')}
+              onClick={handleQuickRedirectLogin}
               className="w-full py-2.5 rounded-xl bg-[#0B1633] border border-slate-700 hover:border-[#D4AF37]/60 text-xs font-bold text-slate-200 cursor-pointer flex items-center justify-center gap-2"
             >
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />}
-              <span>لدي حساب مسجل بالفعل — دخول سريع بحساب Google</span>
+              <span>لدي حساب كاتب بالفعل — تسجيل الدخول بحساب Google</span>
             </button>
           </div>
         ) : (
-          /* Step 2: Immediate Registration Form ("بيانات تسجيل الكاتب / المؤلف" or "القارئ") */
-          <form onSubmit={handleSaveProfileOrSignIn} className="space-y-4">
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0B1633] border border-slate-800">
-              <button
-                type="button"
-                onClick={() => setSelectedRole('author')}
-                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                  selectedRole === 'author'
-                    ? 'bg-[#D4AF37] text-[#05070E]'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <PenTool className="w-3.5 h-3.5" />
-                <span>كاتب / مؤلف</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedRole('reader')}
-                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                  selectedRole === 'reader'
-                    ? 'bg-[#D4AF37] text-[#05070E]'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>قارئ</span>
-              </button>
-            </div>
-
+          /* Step 2: Author Registration Form + Google Redirect */
+          <form onSubmit={handleSaveProfileOrRedirect} className="space-y-4">
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-300 block">
                 {selectedRole === 'author' ? 'اسم الكاتب / المؤلف' : 'اسم القارئ'}
@@ -424,26 +347,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <CheckCircle2 className="w-4 h-4" />
               )}
               <span>
-                {authUser ? 'حفظ ودخول المعرض' : 'تسجيل الدخول بحساب Google وحفظ البيانات'}
+                {authUser ? 'حفظ ودخول المعرض' : 'المتابعة بحساب Google (إعادة التوجيه)'}
               </span>
             </button>
 
             {!authUser && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center justify-between gap-2 text-xs">
                 <button
                   type="button"
-                  disabled={loading}
-                  onClick={handleRedirectFallback}
-                  className="text-[#F3E5AB] hover:underline cursor-pointer font-bold"
+                  onClick={handleChooseReader}
+                  className="text-emerald-300 hover:underline font-bold cursor-pointer"
                 >
-                  تسجيل الدخول عبر إعادة التوجيه (مناسب للهاتف)
+                  دخول كقارئ بدون Google
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedRole(null)}
                   className="text-slate-400 hover:text-[#F3E5AB] cursor-pointer"
                 >
-                  تغيير الصفة
+                  رجوع
                 </button>
               </div>
             )}

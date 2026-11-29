@@ -20,7 +20,7 @@ import {
   getRedirectResult,
   User as FirebaseUser,
 } from 'firebase/auth';
-import { auth } from './firebase';
+import { auth, formatGoogleAuthError } from './firebase';
 import { AppUser, BookSummary, BookVisibility, UserRole } from './types';
 import {
   getUserProfile,
@@ -64,6 +64,7 @@ function ExhibitionApp() {
 
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadInitialMode, setUploadInitialMode] = useState<UploadModalStartMode>('choose');
+  const [redirectAuthError, setRedirectAuthError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -89,15 +90,34 @@ function ExhibitionApp() {
   }, []);
 
   useEffect(() => {
-    getRedirectResult(auth).catch(() => {});
+    let active = true;
+
+    const initAuth = async () => {
+      try {
+        const redir = await getRedirectResult(auth);
+        if (redir?.user && active) {
+          setFirebaseUser(redir.user);
+        }
+      } catch (err) {
+        if (active) {
+          const parsed = formatGoogleAuthError(err);
+          setRedirectAuthError(parsed.message);
+          setAuthInitialRole('author');
+          setShowAuthModal(true);
+        }
+      }
+    };
+
+    initAuth();
 
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (!active) return;
       setFirebaseUser(fbUser);
       if (fbUser) {
         try {
           let profile = await getUserProfile(fbUser.uid);
 
-          // If returning from mobile signInWithRedirect with a pending registration draft, save it automatically
+          // Save pending author registration draft after returning from Google signInWithRedirect
           const rawDraft = sessionStorage.getItem(PENDING_AUTH_DRAFT_KEY);
           if (rawDraft) {
             sessionStorage.removeItem(PENDING_AUTH_DRAFT_KEY);
@@ -137,9 +157,13 @@ function ExhibitionApp() {
         setCurrentUser(null);
         await refreshBooks(null);
       }
-      setAuthReady(true);
+      if (active) setAuthReady(true);
     });
-    return () => unsub();
+
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [refreshBooks]);
 
   const filteredBooks = useMemo(() => {
@@ -752,7 +776,15 @@ function ExhibitionApp() {
         isOpen={showAuthModal}
         initialRole={authInitialRole}
         firebaseUser={firebaseUser}
-        onClose={() => setShowAuthModal(false)}
+        externalError={redirectAuthError}
+        onEnterAsReader={() => {
+          setEnteredAsGuestReader(true);
+          setView({ type: 'catalog' });
+        }}
+        onClose={() => {
+          setRedirectAuthError(null);
+          setShowAuthModal(false);
+        }}
         onSuccess={handleAuthSuccess}
       />
 
