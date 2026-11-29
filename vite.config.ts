@@ -16,7 +16,7 @@ export default defineConfig(() => {
           id: '/',
           name: 'معرض الكتب',
           short_name: 'معرض الكتب',
-          description: 'معرض الكتب للقراءة والنشر والكتب الصوتية — عرض مجاني ومدفوع عبر المحفظة وإنستاباي والحساب البنكي.',
+          description: 'معرض الكتب — قراءة ونشر الكتب بصيغة EPUB وPDF ومحول النصوص لكتاب.',
           theme_color: '#070B17',
           background_color: '#05070E',
           display: 'standalone',

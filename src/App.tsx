@@ -227,6 +227,24 @@ function ExhibitionApp() {
               <span>ارفع كتاب جديد</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => openUploadModal('file')}
+              className="px-3 py-2 rounded-xl bg-[#0B1633] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[#F3E5AB] font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>رفع ملف EPUB / PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openUploadModal('text')}
+              className="px-3 py-2 rounded-xl bg-[#0B1633] border border-emerald-500/60 hover:border-emerald-400 text-emerald-300 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>تحويل نص لكتاب</span>
+            </button>
+
             {currentUser ? (
               <button
                 type="button"
@@ -318,14 +336,12 @@ function ExhibitionApp() {
                 <button
                   type="button"
                   onClick={() => openUploadModal('file')}
-                  className="rounded-2xl bg-[#0B1633] hover:bg-[#10204A] border-2 border-[#D4AF37]/60 hover:border-[#D4AF37] p-5 text-right space-y-2.5 transition-all cursor-pointer"
+                  className="rounded-2xl bg-[#0B1633] hover:bg-[#10204A] border-2 border-[#D4AF37]/70 hover:border-[#D4AF37] p-5 text-right space-y-2.5 transition-all cursor-pointer"
                 >
                   <div className="w-11 h-11 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/60 flex items-center justify-center text-[#F3E5AB]">
                     <Upload className="w-5 h-5" />
                   </div>
-                  <div className="text-base font-black text-[#F3E5AB]">
-                    رفع ملف جاهز EPUB / PDF
-                  </div>
+                  <div className="text-base font-black text-[#F3E5AB]">رفع ملف EPUB / PDF</div>
                   <p className="text-xs text-slate-300 leading-relaxed">
                     ارفع ملف EPUB أو PDF جاهز مع الغلاف واسم الكتاب وسيقوم التطبيق بتحويله وحفظه
                     مباشرة.
@@ -335,14 +351,12 @@ function ExhibitionApp() {
                 <button
                   type="button"
                   onClick={() => openUploadModal('text')}
-                  className="rounded-2xl bg-[#0B1633] hover:bg-[#10204A] border-2 border-emerald-500/50 hover:border-emerald-400 p-5 text-right space-y-2.5 transition-all cursor-pointer"
+                  className="rounded-2xl bg-[#0B1633] hover:bg-[#10204A] border-2 border-emerald-500/60 hover:border-emerald-400 p-5 text-right space-y-2.5 transition-all cursor-pointer"
                 >
                   <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-400/50 flex items-center justify-center text-emerald-300">
                     <Sparkles className="w-5 h-5" />
                   </div>
-                  <div className="text-base font-black text-emerald-300">
-                    محول النصوص لكتاب (Word / TXT / نص)
-                  </div>
+                  <div className="text-base font-black text-emerald-300">تحويل نص لكتاب</div>
                   <p className="text-xs text-slate-300 leading-relaxed">
                     اكتب النص أو ارفع ملف Word (.docx) أو TXT وحوّله داخل التطبيق إلى PDF أو EPUB.
                   </p>
@@ -502,14 +516,23 @@ function ExhibitionApp() {
               </button>
             </div>
 
-            <div className="flex justify-center pt-1">
+            <div className="flex flex-wrap justify-center gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => openUploadModal('choose')}
-                className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-sm inline-flex items-center gap-2 hover:brightness-105 cursor-pointer shadow-lg"
+                onClick={() => openUploadModal('file')}
+                className="px-5 py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-sm inline-flex items-center gap-2 hover:brightness-105 cursor-pointer shadow-lg"
               >
-                <Plus className="w-4 h-4" />
-                <span>ارفع كتاب جديد الآن (EPUB / PDF أو تحويل نص)</span>
+                <Upload className="w-4 h-4" />
+                <span>رفع ملف EPUB / PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openUploadModal('text')}
+                className="px-5 py-3 rounded-xl bg-[#0B1633] border-2 border-emerald-500/60 hover:border-emerald-400 text-emerald-300 font-black text-sm inline-flex items-center gap-2 cursor-pointer shadow-lg"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>تحويل نص لكتاب</span>
               </button>
             </div>
           </div>
