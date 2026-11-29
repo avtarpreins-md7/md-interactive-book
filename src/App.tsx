@@ -14,11 +14,17 @@ import {
   ArrowRight,
   Trash2,
 } from 'lucide-react';
-import { onAuthStateChanged, signOut, User as FirebaseUser } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  signOut,
+  getRedirectResult,
+  User as FirebaseUser,
+} from 'firebase/auth';
 import { auth } from './firebase';
 import { AppUser, BookSummary, BookVisibility, UserRole } from './types';
 import {
   getUserProfile,
+  saveUserProfile,
   fetchVisibleBooks,
   updateBookPrivacy,
   deleteBookCompletely,
@@ -26,7 +32,11 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { AuthModal } from './components/AuthModal';
+import {
+  AuthModal,
+  PENDING_AUTH_DRAFT_KEY,
+  PendingProfileDraft,
+} from './components/AuthModal';
 import { UploadEpubModal, UploadModalStartMode } from './components/UploadEpubModal';
 import { BookDetailsAndReader } from './components/BookDetailsAndReader';
 import { AuthorProfileView } from './components/AuthorProfileView';
@@ -79,12 +89,45 @@ function ExhibitionApp() {
   }, []);
 
   useEffect(() => {
+    getRedirectResult(auth).catch(() => {});
+
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
       if (fbUser) {
         try {
-          const profile = await getUserProfile(fbUser.uid);
+          let profile = await getUserProfile(fbUser.uid);
+
+          // If returning from mobile signInWithRedirect with a pending registration draft, save it automatically
+          const rawDraft = sessionStorage.getItem(PENDING_AUTH_DRAFT_KEY);
+          if (rawDraft) {
+            sessionStorage.removeItem(PENDING_AUTH_DRAFT_KEY);
+            try {
+              const draft = JSON.parse(rawDraft) as PendingProfileDraft;
+              if (draft && draft.name && draft.name.trim().length >= 2) {
+                profile = await saveUserProfile({
+                  uid: fbUser.uid,
+                  name: draft.name,
+                  email: fbUser.email || '',
+                  role: draft.role === 'author' ? 'author' : 'reader',
+                  hasPreviousBooks: Boolean(draft.hasPreviousBooks),
+                  previousBooksNote: draft.previousBooksNote || '',
+                  bio: draft.bio || '',
+                });
+                setEnteredAsGuestReader(true);
+                if (profile.role === 'author') {
+                  setView({ type: 'profile' });
+                }
+              }
+            } catch {
+              // fallback to normal profile flow
+            }
+          }
+
           setCurrentUser(profile);
+          if (!profile) {
+            setAuthInitialRole('author');
+            setShowAuthModal(true);
+          }
           await refreshBooks(profile);
         } catch {
           setCurrentUser(null);

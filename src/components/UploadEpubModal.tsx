@@ -16,7 +16,7 @@ import {
   FileUp,
 } from 'lucide-react';
 import { signInWithPopup } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase';
+import { auth, googleProvider, formatGoogleAuthError } from '../firebase';
 import { AppUser, BookSourceFormat, BookSummary, BookVisibility } from '../types';
 import { parseEpubFile, ParsedEpubChapter } from '../utils/epubParser';
 import { parsePdfFile } from '../utils/pdfParser';
@@ -308,9 +308,10 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
       setUploadedBook(created);
       setStep('privacy');
     } catch (err) {
+      const authErr = formatGoogleAuthError(err);
       setError(
-        err instanceof Error && err.message.includes('popup-closed')
-          ? 'يلزم إتمام تسجيل الدخول بحساب Google لحفظ الكتاب في Firebase.'
+        authErr.code.startsWith('auth/')
+          ? authErr.message
           : err instanceof Error
           ? err.message
           : 'تعذر حفظ الكتاب في Firebase.'
@@ -381,9 +382,10 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
       setUploadedBook(created);
       setStep('privacy');
     } catch (err) {
+      const authErr = formatGoogleAuthError(err);
       setError(
-        err instanceof Error && err.message.includes('popup-closed')
-          ? 'يلزم إتمام تسجيل الدخول بحساب Google لحفظ الكتاب في Firebase.'
+        authErr.code.startsWith('auth/')
+          ? authErr.message
           : err instanceof Error
           ? err.message
           : 'حدث خطأ أثناء تحويل النص إلى كتاب.'
