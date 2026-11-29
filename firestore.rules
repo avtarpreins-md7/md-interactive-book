@@ -38,21 +38,37 @@ service cloud.firestore {
     }
 
     function isAuthorUser(uid) {
-      return exists(/databases/$(database)/documents/users/$(uid))
-        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'author';
+      return exists(/databases/$(database)/documents/authors/$(uid))
+        || (exists(/databases/$(database)/documents/users/$(uid))
+          && get(/databases/$(database)/documents/users/$(uid)).data.role == 'author');
     }
 
     // Validation Blueprints
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'name', 'email', 'role', 'hasPreviousBooks', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'photoUrl', 'role', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000))
         && data.role in ['author', 'reader']
         && data.hasPreviousBooks is bool
         && (!('previousBooksNote' in data) || (data.previousBooksNote is string && data.previousBooksNote.size() <= 500))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuthorProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'visibility', 'hasPreviousBooks', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'photoUrl', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'visibility', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000))
+        && data.hasPreviousBooks is bool
+        && (!('previousBooksNote' in data) || (data.previousBooksNote is string && data.previousBooksNote.size() <= 500))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
+        && data.visibility in ['public', 'private']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -103,7 +119,7 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Users Collection (PII Isolated to Owner or Admin)
+    // Users Collection (PII Isolated strictly to Owner or Admin)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -124,18 +140,48 @@ service cloud.firestore {
             && incoming().email == existing().email
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoUrl', 'role', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'updatedAt'])
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
     }
 
+    // Authors Showcase Collection (No PII; owner writes own uid document, public readable for Authors directory)
+    match /authors/{authorId} {
+      allow get: if isValidId(authorId) && (
+        isOwner(authorId)
+        || isAdmin()
+        || (resource != null && existing().visibility == 'public')
+      );
+      allow list: if resource.data.visibility == 'public'
+        || (isVerifiedUser() && resource.data.uid == request.auth.uid)
+        || isAdmin();
+      allow create: if isValidId(authorId)
+        && isOwner(authorId)
+        && isValidAuthorProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(authorId)
+        && isValidAuthorProfile(incoming())
+        && (
+          isAdmin()
+          || (
+            isOwner(authorId)
+            && incoming().uid == existing().uid
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoUrl', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'visibility', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(authorId) && (isOwner(authorId) || isAdmin());
+    }
+
     // Books Collection (Public readable by all, Private strictly author owner or admin)
     match /books/{bookId} {
       allow get: if isValidId(bookId) && (
-        existing().visibility == 'public'
-        || (isVerifiedUser() && existing().authorId == request.auth.uid)
-        || isAdmin()
+        isAdmin()
+        || (resource != null && (existing().visibility == 'public' || (isVerifiedUser() && existing().authorId == request.auth.uid)))
       );
       allow list: if resource.data.visibility == 'public'
         || (isVerifiedUser() && resource.data.authorId == request.auth.uid)

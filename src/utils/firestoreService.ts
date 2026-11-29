@@ -3,13 +3,16 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   query,
   where,
   setDoc,
   writeBatch,
   serverTimestamp,
   Timestamp,
+  DocumentData,
 } from 'firebase/firestore';
+import { User as FirebaseUser } from 'firebase/auth';
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -20,6 +23,7 @@ import {
   BookSummary,
   BookVisibility,
   FullBook,
+  PublicAuthor,
   UserRole,
 } from '../types';
 
@@ -35,6 +39,41 @@ function makeSafeId(prefix: string): string {
       ? crypto.randomUUID().replace(/-/g, '')
       : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   return `${prefix}_${rand}`.slice(0, 64);
+}
+
+function normalizeDisplayName(raw?: string | null): string {
+  const trimmed = (raw || '').trim().slice(0, 80);
+  return trimmed.length >= 2 ? trimmed : 'مؤلف';
+}
+
+function mapBookDoc(id: string, d: DocumentData): BookSummary {
+  return {
+    id: typeof d.id === 'string' && d.id ? d.id : id,
+    title: d.title,
+    authorId: d.authorId,
+    authorName: d.authorName,
+    description: d.description || '',
+    coverDataUrl: d.coverDataUrl || '',
+    fileUrl: typeof d.fileUrl === 'string' ? d.fileUrl : '',
+    sourceFormat: d.sourceFormat as BookSourceFormat | undefined,
+    visibility: d.visibility === 'private' ? 'private' : 'public',
+    chaptersCount: Number(d.chaptersCount) || 1,
+    chapterTitles: Array.isArray(d.chapterTitles) ? d.chapterTitles : [],
+    createdAtMs: toMillis(d.createdAt),
+  };
+}
+
+function mapAuthorDoc(id: string, d: DocumentData): PublicAuthor {
+  return {
+    uid: typeof d.uid === 'string' && d.uid ? d.uid : id,
+    name: typeof d.name === 'string' && d.name ? d.name : 'مؤلف',
+    photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : '',
+    hasPreviousBooks: Boolean(d.hasPreviousBooks),
+    previousBooksNote: typeof d.previousBooksNote === 'string' ? d.previousBooksNote : '',
+    bio: typeof d.bio === 'string' ? d.bio : '',
+    visibility: d.visibility === 'private' ? 'private' : 'public',
+    createdAtMs: toMillis(d.createdAt),
+  };
 }
 
 async function tryUploadBookFileToStorage(
@@ -70,6 +109,7 @@ export async function getUserProfile(uid: string): Promise<AppUser | null> {
       uid: d.uid,
       name: d.name,
       email: d.email,
+      photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : '',
       role: d.role === 'author' ? 'author' : 'reader',
       hasPreviousBooks: Boolean(d.hasPreviousBooks),
       previousBooksNote: typeof d.previousBooksNote === 'string' ? d.previousBooksNote : '',
@@ -85,6 +125,7 @@ export async function saveUserProfile(input: {
   uid: string;
   name: string;
   email: string;
+  photoUrl?: string;
   role: UserRole;
   hasPreviousBooks: boolean;
   previousBooksNote?: string;
@@ -93,6 +134,7 @@ export async function saveUserProfile(input: {
   const path = `users/${input.uid}`;
   const cleanName = input.name.trim().slice(0, 80);
   const cleanEmail = input.email.trim().slice(0, 160);
+  const cleanPhoto = (input.photoUrl || '').trim().slice(0, 1000);
   const cleanPrevNote = (input.previousBooksNote || '').trim().slice(0, 500);
   const cleanBio = (input.bio || '').trim().slice(0, 500);
 
@@ -101,9 +143,10 @@ export async function saveUserProfile(input: {
   }
 
   try {
-    const ref = doc(db, 'users', input.uid);
-    const existingSnap = await getDoc(ref);
+    const userRef = doc(db, 'users', input.uid);
+    const existingSnap = await getDoc(userRef);
 
+    let savedUser: AppUser;
     if (existingSnap.exists()) {
       const updatePayload: Record<string, unknown> = {
         name: cleanName,
@@ -111,42 +154,318 @@ export async function saveUserProfile(input: {
         hasPreviousBooks: Boolean(input.hasPreviousBooks),
         updatedAt: serverTimestamp(),
       };
+      if (cleanPhoto) updatePayload.photoUrl = cleanPhoto;
       if (cleanPrevNote) updatePayload.previousBooksNote = cleanPrevNote;
       if (cleanBio) updatePayload.bio = cleanBio;
 
-      await setDoc(ref, updatePayload, { merge: true });
+      await setDoc(userRef, updatePayload, { merge: true });
       const refreshed = await getUserProfile(input.uid);
       if (!refreshed) throw new Error('تعذر تحديث الملف الشخصي.');
-      return refreshed;
+      savedUser = refreshed;
+    } else {
+      const createPayload: Record<string, unknown> = {
+        uid: input.uid,
+        name: cleanName,
+        email: cleanEmail,
+        role: input.role,
+        hasPreviousBooks: Boolean(input.hasPreviousBooks),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanPhoto) createPayload.photoUrl = cleanPhoto;
+      if (cleanPrevNote) createPayload.previousBooksNote = cleanPrevNote;
+      if (cleanBio) createPayload.bio = cleanBio;
+
+      await setDoc(userRef, createPayload);
+      savedUser = {
+        uid: input.uid,
+        name: cleanName,
+        email: cleanEmail,
+        photoUrl: cleanPhoto,
+        role: input.role,
+        hasPreviousBooks: Boolean(input.hasPreviousBooks),
+        previousBooksNote: cleanPrevNote,
+        bio: cleanBio,
+        createdAtMs: Date.now(),
+      };
     }
 
-    const createPayload: Record<string, unknown> = {
-      uid: input.uid,
-      name: cleanName,
-      email: cleanEmail,
-      role: input.role,
-      hasPreviousBooks: Boolean(input.hasPreviousBooks),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (cleanPrevNote) createPayload.previousBooksNote = cleanPrevNote;
-    if (cleanBio) createPayload.bio = cleanBio;
+    // Also ensure the public `authors/{uid}` document exists / stays updated when role === 'author'
+    if (input.role === 'author') {
+      const authorRef = doc(db, 'authors', input.uid);
+      const authorSnap = await getDoc(authorRef);
 
-    await setDoc(ref, createPayload);
-    return {
-      uid: input.uid,
-      name: cleanName,
-      email: cleanEmail,
-      role: input.role,
-      hasPreviousBooks: Boolean(input.hasPreviousBooks),
-      previousBooksNote: cleanPrevNote,
-      bio: cleanBio,
-      createdAtMs: Date.now(),
-    };
+      if (authorSnap.exists()) {
+        const authorUpdate: Record<string, unknown> = {
+          name: cleanName,
+          hasPreviousBooks: Boolean(input.hasPreviousBooks),
+          visibility: 'public',
+          updatedAt: serverTimestamp(),
+        };
+        if (cleanPhoto) authorUpdate.photoUrl = cleanPhoto;
+        if (cleanPrevNote) authorUpdate.previousBooksNote = cleanPrevNote;
+        if (cleanBio) authorUpdate.bio = cleanBio;
+        await setDoc(authorRef, authorUpdate, { merge: true });
+      } else {
+        const authorCreate: Record<string, unknown> = {
+          uid: input.uid,
+          name: cleanName,
+          hasPreviousBooks: Boolean(input.hasPreviousBooks),
+          visibility: 'public',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (cleanPhoto) authorCreate.photoUrl = cleanPhoto;
+        if (cleanPrevNote) authorCreate.previousBooksNote = cleanPrevNote;
+        if (cleanBio) authorCreate.bio = cleanBio;
+        await setDoc(authorRef, authorCreate);
+      }
+    }
+
+    return savedUser;
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('{')) throw error;
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+/**
+ * Ensures an author record exists in `authors/{uid}` right after Google sign-in or refresh.
+ * Always calls `getDoc` on `authors/{uid}` FIRST and never overwrites an existing author doc unless an explicit form draft was submitted.
+ */
+export async function ensureAuthorDocOnLogin(
+  fbUser: FirebaseUser,
+  draft?: {
+    name?: string;
+    role?: UserRole;
+    hasPreviousBooks?: boolean;
+    previousBooksNote?: string;
+    bio?: string;
+  } | null
+): Promise<AppUser> {
+  const authorRef = doc(db, 'authors', fbUser.uid);
+  const authorPath = `authors/${fbUser.uid}`;
+
+  try {
+    const authorSnap = await getDoc(authorRef);
+    const hasSubmittedDraft = Boolean(draft && draft.name && draft.name.trim().length >= 2);
+
+    if (authorSnap.exists()) {
+      // Existing author found -> do NOT overwrite with a brand new record unless user just submitted an explicit registration form
+      if (hasSubmittedDraft && draft) {
+        return await saveUserProfile({
+          uid: fbUser.uid,
+          name: draft.name!.trim(),
+          email: fbUser.email || '',
+          photoUrl: fbUser.photoURL || '',
+          role: draft.role === 'reader' ? 'reader' : 'author',
+          hasPreviousBooks: Boolean(draft.hasPreviousBooks),
+          previousBooksNote: draft.previousBooksNote || '',
+          bio: draft.bio || '',
+        });
+      }
+
+      const d = authorSnap.data();
+      let existingUser = await getUserProfile(fbUser.uid).catch(() => null);
+      if (!existingUser) {
+        await setDoc(doc(db, 'users', fbUser.uid), {
+          uid: fbUser.uid,
+          name: normalizeDisplayName(d.name || fbUser.displayName),
+          email: (fbUser.email || '').slice(0, 160),
+          ...(fbUser.photoURL || d.photoUrl
+            ? { photoUrl: String(d.photoUrl || fbUser.photoURL).slice(0, 1000) }
+            : {}),
+          role: 'author',
+          hasPreviousBooks: Boolean(d.hasPreviousBooks),
+          ...(typeof d.previousBooksNote === 'string' && d.previousBooksNote
+            ? { previousBooksNote: d.previousBooksNote.slice(0, 500) }
+            : {}),
+          ...(typeof d.bio === 'string' && d.bio ? { bio: d.bio.slice(0, 500) } : {}),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        existingUser = await getUserProfile(fbUser.uid).catch(() => null);
+      }
+
+      return {
+        uid: fbUser.uid,
+        name: existingUser?.name || normalizeDisplayName(d.name || fbUser.displayName),
+        email: existingUser?.email || fbUser.email || '',
+        photoUrl:
+          (typeof d.photoUrl === 'string' && d.photoUrl) ||
+          existingUser?.photoUrl ||
+          fbUser.photoURL ||
+          '',
+        role: 'author',
+        hasPreviousBooks: Boolean(d.hasPreviousBooks),
+        previousBooksNote:
+          (typeof d.previousBooksNote === 'string' && d.previousBooksNote) ||
+          existingUser?.previousBooksNote ||
+          '',
+        bio: (typeof d.bio === 'string' && d.bio) || existingUser?.bio || '',
+        createdAtMs: toMillis(d.createdAt),
+      };
+    }
+
+    // No `authors/{uid}` doc yet -> check if user doc exists, or create both cleanly
+    const existingUser = await getUserProfile(fbUser.uid).catch(() => null);
+    const desiredRole: UserRole =
+      hasSubmittedDraft && draft?.role === 'reader' ? 'reader' : 'author';
+    const resolvedName = normalizeDisplayName(
+      (hasSubmittedDraft ? draft?.name : existingUser?.name) || fbUser.displayName
+    );
+
+    return await saveUserProfile({
+      uid: fbUser.uid,
+      name: resolvedName,
+      email: fbUser.email || existingUser?.email || '',
+      photoUrl: fbUser.photoURL || existingUser?.photoUrl || '',
+      role: desiredRole,
+      hasPreviousBooks: hasSubmittedDraft
+        ? Boolean(draft?.hasPreviousBooks)
+        : Boolean(existingUser?.hasPreviousBooks),
+      previousBooksNote: hasSubmittedDraft
+        ? draft?.previousBooksNote || ''
+        : existingUser?.previousBooksNote || '',
+      bio: hasSubmittedDraft ? draft?.bio || '' : existingUser?.bio || '',
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('{')) throw error;
+    handleFirestoreError(error, OperationType.GET, authorPath);
+  }
+}
+
+export function subscribeToPublicAuthors(
+  uid: string | null,
+  onData: (authors: PublicAuthor[]) => void,
+  onError?: (error: Error) => void
+): () => void {
+  const authorsMap = new Map<string, PublicAuthor>();
+  let publicLoaded = false;
+
+  const emit = () => {
+    if (!publicLoaded) return;
+    onData(Array.from(authorsMap.values()).sort((a, b) => b.createdAtMs - a.createdAtMs));
+  };
+
+  const publicQuery = query(collection(db, 'authors'), where('visibility', '==', 'public'));
+  const unsubPublic = onSnapshot(
+    publicQuery,
+    (snap) => {
+      publicLoaded = true;
+      const keepIds = new Set<string>();
+      snap.forEach((docSnap) => {
+        keepIds.add(docSnap.id);
+        authorsMap.set(docSnap.id, mapAuthorDoc(docSnap.id, docSnap.data()));
+      });
+      for (const existingId of Array.from(authorsMap.keys())) {
+        if (!keepIds.has(existingId) && existingId !== uid) {
+          authorsMap.delete(existingId);
+        }
+      }
+      emit();
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'authors');
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(error)));
+      }
+    }
+  );
+
+  let unsubMine: (() => void) | null = null;
+  if (uid) {
+    unsubMine = onSnapshot(
+      doc(db, 'authors', uid),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          authorsMap.set(docSnap.id, mapAuthorDoc(docSnap.id, docSnap.data()));
+        } else {
+          authorsMap.delete(uid);
+        }
+        emit();
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, `authors/${uid}`);
+        } catch (wrapped) {
+          onError?.(wrapped instanceof Error ? wrapped : new Error(String(error)));
+        }
+      }
+    );
+  }
+
+  return () => {
+    unsubPublic();
+    unsubMine?.();
+  };
+}
+
+export function subscribeToVisibleBooks(
+  uid: string | null,
+  onData: (books: BookSummary[]) => void,
+  onError?: (error: Error) => void
+): () => void {
+  const publicMap = new Map<string, BookSummary>();
+  const myMap = new Map<string, BookSummary>();
+  let publicLoaded = false;
+  let myLoaded = !uid;
+
+  const emit = () => {
+    if (!publicLoaded || !myLoaded) return;
+    const merged = new Map<string, BookSummary>(publicMap);
+    myMap.forEach((book, id) => merged.set(id, book));
+    onData(Array.from(merged.values()).sort((a, b) => b.createdAtMs - a.createdAtMs));
+  };
+
+  const publicQuery = query(collection(db, 'books'), where('visibility', '==', 'public'));
+  const unsubPublic = onSnapshot(
+    publicQuery,
+    (snap) => {
+      publicLoaded = true;
+      publicMap.clear();
+      snap.forEach((docSnap) => {
+        publicMap.set(docSnap.id, mapBookDoc(docSnap.id, docSnap.data()));
+      });
+      emit();
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'books');
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(error)));
+      }
+    }
+  );
+
+  let unsubMine: (() => void) | null = null;
+  if (uid) {
+    const myQuery = query(collection(db, 'books'), where('authorId', '==', uid));
+    unsubMine = onSnapshot(
+      myQuery,
+      (snap) => {
+        myLoaded = true;
+        myMap.clear();
+        snap.forEach((docSnap) => {
+          myMap.set(docSnap.id, mapBookDoc(docSnap.id, docSnap.data()));
+        });
+        emit();
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, `books?authorId=${uid}`);
+        } catch (wrapped) {
+          onError?.(wrapped instanceof Error ? wrapped : new Error(String(error)));
+        }
+      }
+    );
+  }
+
+  return () => {
+    unsubPublic();
+    unsubMine?.();
+  };
 }
 
 export async function fetchVisibleBooks(currentUser: AppUser | null): Promise<BookSummary[]> {
@@ -156,42 +475,14 @@ export async function fetchVisibleBooks(currentUser: AppUser | null): Promise<Bo
     const publicQuery = query(collection(db, 'books'), where('visibility', '==', 'public'));
     const publicSnap = await getDocs(publicQuery);
     publicSnap.forEach((docSnap) => {
-      const d = docSnap.data();
-      booksMap.set(docSnap.id, {
-        id: d.id,
-        title: d.title,
-        authorId: d.authorId,
-        authorName: d.authorName,
-        description: d.description || '',
-        coverDataUrl: d.coverDataUrl || '',
-        fileUrl: typeof d.fileUrl === 'string' ? d.fileUrl : '',
-        sourceFormat: d.sourceFormat as BookSourceFormat | undefined,
-        visibility: d.visibility === 'private' ? 'private' : 'public',
-        chaptersCount: Number(d.chaptersCount) || 1,
-        chapterTitles: Array.isArray(d.chapterTitles) ? d.chapterTitles : [],
-        createdAtMs: toMillis(d.createdAt),
-      });
+      booksMap.set(docSnap.id, mapBookDoc(docSnap.id, docSnap.data()));
     });
 
     if (currentUser) {
       const myQuery = query(collection(db, 'books'), where('authorId', '==', currentUser.uid));
       const mySnap = await getDocs(myQuery);
       mySnap.forEach((docSnap) => {
-        const d = docSnap.data();
-        booksMap.set(docSnap.id, {
-          id: d.id,
-          title: d.title,
-          authorId: d.authorId,
-          authorName: d.authorName,
-          description: d.description || '',
-          coverDataUrl: d.coverDataUrl || '',
-          fileUrl: typeof d.fileUrl === 'string' ? d.fileUrl : '',
-          sourceFormat: d.sourceFormat as BookSourceFormat | undefined,
-          visibility: d.visibility === 'private' ? 'private' : 'public',
-          chaptersCount: Number(d.chaptersCount) || 1,
-          chapterTitles: Array.isArray(d.chapterTitles) ? d.chapterTitles : [],
-          createdAtMs: toMillis(d.createdAt),
-        });
+        booksMap.set(docSnap.id, mapBookDoc(docSnap.id, docSnap.data()));
       });
     }
 

@@ -12,7 +12,7 @@ import {
 import { signInWithRedirect, User as FirebaseUser } from 'firebase/auth';
 import { auth, googleProvider, formatGoogleAuthError } from '../firebase';
 import { AppUser, UserRole } from '../types';
-import { saveUserProfile } from '../utils/firestoreService';
+import { saveUserProfile, ensureAuthorDocOnLogin } from '../utils/firestoreService';
 
 export const PENDING_AUTH_DRAFT_KEY = 'ketab_pending_profile_draft';
 
@@ -127,6 +127,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         uid: activeUser.uid,
         name: cleanName,
         email: activeUser.email || '',
+        photoUrl: activeUser.photoURL || '',
         role,
         hasPreviousBooks: role === 'author' ? hasPreviousBooks : false,
         previousBooksNote: role === 'author' && hasPreviousBooks ? previousBooksNote : '',
@@ -148,6 +149,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setUnauthorizedHost(null);
     setLoading(true);
     try {
+      const activeUser = authUser || auth.currentUser;
+      if (activeUser) {
+        const ensured = await ensureAuthorDocOnLogin(activeUser);
+        clearDraft();
+        onSuccess(ensured);
+        onClose();
+        return;
+      }
       clearDraft();
       await signInWithRedirect(auth, googleProvider);
     } catch (err) {

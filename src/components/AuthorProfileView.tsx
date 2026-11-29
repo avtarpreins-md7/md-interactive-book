@@ -87,8 +87,15 @@ export const AuthorProfileView: React.FC<AuthorProfileViewProps> = ({
       <div className="rounded-2xl bg-[#070B17] border border-[#D4AF37]/45 p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-[#0B1633] border-2 border-[#D4AF37] flex items-center justify-center text-[#F3E5AB] shrink-0">
-              {user.role === 'author' ? (
+            <div className="w-14 h-14 rounded-2xl bg-[#0B1633] border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center text-[#F3E5AB] shrink-0">
+              {user.photoUrl ? (
+                <img
+                  src={user.photoUrl}
+                  alt={user.name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : user.role === 'author' ? (
                 <PenTool className="w-7 h-7" />
               ) : (
                 <User className="w-7 h-7" />

@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Author or Reader account profile created upon registration",
+      "description": "Private user account profile containing PII (email) and role",
       "type": "object",
       "properties": {
         "uid": {
@@ -20,6 +20,10 @@
           "type": "string",
           "format": "email",
           "maxLength": 160
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1000
         },
         "role": {
           "type": "string",
@@ -47,9 +51,55 @@
       },
       "required": ["uid", "name", "email", "role", "hasPreviousBooks", "createdAt", "updatedAt"]
     },
+    "AuthorProfile": {
+      "title": "AuthorProfile",
+      "description": "Public author profile stored in authors collection by uid without PII",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "hasPreviousBooks": {
+          "type": "boolean"
+        },
+        "previousBooksNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "visibility", "hasPreviousBooks", "createdAt", "updatedAt"]
+    },
     "Book": {
       "title": "Book",
-      "description": "Uploaded EPUB book metadata with public/private visibility",
+      "description": "Uploaded or converted book metadata with public/private visibility",
       "type": "object",
       "properties": {
         "id": {
@@ -123,7 +173,7 @@
     },
     "BookChapter": {
       "title": "BookChapter",
-      "description": "Parsed EPUB chapter paragraphs belonging to a book",
+      "description": "Parsed book chapter paragraphs belonging to a book",
       "type": "object",
       "properties": {
         "id": {
@@ -239,11 +289,15 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "User profiles containing PII (email) and author/reader role metadata"
+      "description": "Private user profiles containing PII (email) restricted strictly to owner/admin"
+    },
+    "/authors/{authorId}": {
+      "schema": { "$ref": "#/entities/AuthorProfile" },
+      "description": "Public author profiles indexed by uid without PII for live authors showcase"
     },
     "/books/{bookId}": {
       "schema": { "$ref": "#/entities/Book" },
-      "description": "Uploaded EPUB book catalog with public/private visibility"
+      "description": "Uploaded or converted book catalog with public/private visibility"
     },
     "/books/{bookId}/chapters/{chapterId}": {
       "schema": { "$ref": "#/entities/BookChapter" },

@@ -30,8 +30,7 @@ import {
 import { resizeCoverImageToJpeg } from '../utils/imageResize';
 import {
   createBookWithChapters,
-  getUserProfile,
-  saveUserProfile,
+  ensureAuthorDocOnLogin,
   updateBookPrivacy,
 } from '../utils/firestoreService';
 
@@ -143,22 +142,7 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
       return null;
     }
 
-    const existing = await getUserProfile(fbUser.uid);
-    if (existing && existing.role === 'author') {
-      setActiveAuthor(existing);
-      onAuthorReady(existing);
-      return existing;
-    }
-
-    const ensured = await saveUserProfile({
-      uid: fbUser.uid,
-      name: existing?.name || fbUser.displayName || 'مؤلف',
-      email: existing?.email || fbUser.email || '',
-      role: 'author',
-      hasPreviousBooks: existing?.hasPreviousBooks ?? false,
-      previousBooksNote: existing?.previousBooksNote || '',
-      bio: existing?.bio || '',
-    });
+    const ensured = await ensureAuthorDocOnLogin(fbUser);
     setActiveAuthor(ensured);
     onAuthorReady(ensured);
     return ensured;

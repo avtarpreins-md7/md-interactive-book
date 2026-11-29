@@ -4,10 +4,22 @@ export interface AppUser {
   uid: string;
   name: string;
   email: string;
+  photoUrl?: string;
   role: UserRole;
   hasPreviousBooks: boolean;
   previousBooksNote?: string;
   bio?: string;
+  createdAtMs: number;
+}
+
+export interface PublicAuthor {
+  uid: string;
+  name: string;
+  photoUrl?: string;
+  hasPreviousBooks: boolean;
+  previousBooksNote?: string;
+  bio?: string;
+  visibility: BookVisibility;
   createdAtMs: number;
 }
 

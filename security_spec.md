@@ -1,11 +1,12 @@
 # Security Specification (Phase 0)
 
 ## Data Invariants
-1. **PII Isolation**: `/users/{userId}` stores email and author registration metadata; only the profile owner (`request.auth.uid == userId`) or admin can read it.
-2. **Author Role Integrity**: Only authenticated users with `role == 'author'` in their `/users/{uid}` document can create books or chapters, and `authorId` must equal `request.auth.uid`.
-3. **Privacy Enforcement**: Books marked `visibility == 'private'` and their chapters/comments can only be read or listed by their `authorId` (or admin), enforced directly in Firestore rules.
-4. **Comment Integrity**: Every comment must reference an existing readable book, copy its `authorId` and `bookTitle`, set `readerUid == request.auth.uid`, and use `request.time` for `createdAt`.
-5. **Strict Schema & Boundaries**: All document IDs, strings, arrays, numbers, and timestamps are strictly bounded and checked for unknown keys.
+1. **PII Isolation**: `/users/{userId}` stores email and account metadata; only the profile owner (`request.auth.uid == userId`) or admin can read or write it.
+2. **Author Showcase & Ownership**: `/authors/{authorId}` stores non-PII author profile fields (`uid`, `name`, `photoUrl`, `bio`, `hasPreviousBooks`) and restricts creates/updates/deletes strictly to `request.auth.uid == authorId`.
+3. **Author Role Integrity**: Only authenticated users with `/authors/{uid}` or `role == 'author'` in `/users/{uid}` can create books or chapters, and `authorId` must equal `request.auth.uid`.
+4. **Privacy Enforcement**: Books marked `visibility == 'private'` and their chapters/comments can only be read or listed by their `authorId` (or admin), enforced directly in Firestore rules.
+5. **Comment Integrity**: Every comment must reference an existing readable book, copy its `authorId` and `bookTitle`, set `readerUid == request.auth.uid`, and use `request.time` for `createdAt`.
+6. **Strict Schema & Boundaries**: All document IDs, strings, arrays, numbers, and timestamps are strictly bounded and checked for unknown keys.
 
 ## Dirty Dozen Attack Payloads (Expected: PERMISSION_DENIED)
 1. Unauthenticated read of `/users/{userId}`.
