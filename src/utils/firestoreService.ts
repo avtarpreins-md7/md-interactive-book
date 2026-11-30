@@ -249,6 +249,11 @@ export async function ensureAuthorDocOnLogin(
   try {
     const authorSnap = await getDoc(authorRef);
     const hasSubmittedDraft = Boolean(draft && draft.name && draft.name.trim().length >= 2);
+    console.info('[Firestore] ensureAuthorDocOnLogin getDoc:', {
+      path: authorPath,
+      exists: authorSnap.exists(),
+      hasSubmittedDraft,
+    });
 
     if (authorSnap.exists()) {
       // Existing author found -> do NOT overwrite with a brand new record unless user just submitted an explicit registration form
@@ -341,10 +346,10 @@ export function subscribeToPublicAuthors(
   onError?: (error: Error) => void
 ): () => void {
   const authorsMap = new Map<string, PublicAuthor>();
-  let publicLoaded = false;
+  let anyLoaded = false;
 
   const emit = () => {
-    if (!publicLoaded) return;
+    if (!anyLoaded) return;
     onData(Array.from(authorsMap.values()).sort((a, b) => b.createdAtMs - a.createdAtMs));
   };
 
@@ -352,7 +357,7 @@ export function subscribeToPublicAuthors(
   const unsubPublic = onSnapshot(
     publicQuery,
     (snap) => {
-      publicLoaded = true;
+      anyLoaded = true;
       const keepIds = new Set<string>();
       snap.forEach((docSnap) => {
         keepIds.add(docSnap.id);
@@ -363,9 +368,12 @@ export function subscribeToPublicAuthors(
           authorsMap.delete(existingId);
         }
       }
+      console.info('[Firestore] onSnapshot authors:', authorsMap.size);
       emit();
     },
     (error) => {
+      anyLoaded = true;
+      emit();
       try {
         handleFirestoreError(error, OperationType.LIST, 'authors');
       } catch (wrapped) {
@@ -379,6 +387,7 @@ export function subscribeToPublicAuthors(
     unsubMine = onSnapshot(
       doc(db, 'authors', uid),
       (docSnap) => {
+        anyLoaded = true;
         if (docSnap.exists()) {
           authorsMap.set(docSnap.id, mapAuthorDoc(docSnap.id, docSnap.data()));
         } else {
@@ -387,6 +396,8 @@ export function subscribeToPublicAuthors(
         emit();
       },
       (error) => {
+        anyLoaded = true;
+        emit();
         try {
           handleFirestoreError(error, OperationType.GET, `authors/${uid}`);
         } catch (wrapped) {
@@ -409,11 +420,10 @@ export function subscribeToVisibleBooks(
 ): () => void {
   const publicMap = new Map<string, BookSummary>();
   const myMap = new Map<string, BookSummary>();
-  let publicLoaded = false;
-  let myLoaded = !uid;
+  let anyLoaded = false;
 
   const emit = () => {
-    if (!publicLoaded || !myLoaded) return;
+    if (!anyLoaded) return;
     const merged = new Map<string, BookSummary>(publicMap);
     myMap.forEach((book, id) => merged.set(id, book));
     onData(Array.from(merged.values()).sort((a, b) => b.createdAtMs - a.createdAtMs));
@@ -423,14 +433,17 @@ export function subscribeToVisibleBooks(
   const unsubPublic = onSnapshot(
     publicQuery,
     (snap) => {
-      publicLoaded = true;
+      anyLoaded = true;
       publicMap.clear();
       snap.forEach((docSnap) => {
         publicMap.set(docSnap.id, mapBookDoc(docSnap.id, docSnap.data()));
       });
+      console.info('[Firestore] onSnapshot public books:', publicMap.size);
       emit();
     },
     (error) => {
+      anyLoaded = true;
+      emit();
       try {
         handleFirestoreError(error, OperationType.LIST, 'books');
       } catch (wrapped) {
@@ -445,14 +458,17 @@ export function subscribeToVisibleBooks(
     unsubMine = onSnapshot(
       myQuery,
       (snap) => {
-        myLoaded = true;
+        anyLoaded = true;
         myMap.clear();
         snap.forEach((docSnap) => {
           myMap.set(docSnap.id, mapBookDoc(docSnap.id, docSnap.data()));
         });
+        console.info('[Firestore] onSnapshot my books:', myMap.size, 'uid:', uid);
         emit();
       },
       (error) => {
+        anyLoaded = true;
+        emit();
         try {
           handleFirestoreError(error, OperationType.LIST, `books?authorId=${uid}`);
         } catch (wrapped) {
@@ -678,6 +694,13 @@ export async function createBookWithChapters(
       }
       await batchN.commit();
     }
+
+    console.info('[Firestore] createBookWithChapters saved:', {
+      bookId,
+      authorId: author.uid,
+      visibility: input.visibility,
+      chaptersCount: boundedChapters.length,
+    });
 
     return {
       id: bookId,

@@ -105,11 +105,13 @@ function ExhibitionApp() {
     const initRedirect = async () => {
       try {
         const redir = await getRedirectResult(auth);
+        console.info('[Auth] getRedirectResult:', redir?.user ? redir.user.uid : null);
         if (redir?.user && active) {
           setFirebaseUser(redir.user);
           setEnteredAsGuestReader(true);
         }
       } catch (err) {
+        console.error('[Auth] getRedirectResult error:', err);
         if (active) {
           const parsed = formatGoogleAuthError(err);
           setRedirectAuthError(parsed.message);
@@ -123,6 +125,10 @@ function ExhibitionApp() {
 
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       if (!active) return;
+      console.info(
+        '[Auth] onAuthStateChanged:',
+        fbUser ? { uid: fbUser.uid, email: fbUser.email, emailVerified: fbUser.emailVerified } : null
+      );
       setFirebaseUser(fbUser);
 
       if (fbUser) {
@@ -151,8 +157,9 @@ function ExhibitionApp() {
           if (pendingDraft && ensuredProfile.role === 'author') {
             setView({ type: 'profile' });
           }
-        } catch {
-          // Keep fallback profile from Firebase Auth so user stays signed in without being kicked back to registration
+        } catch (err) {
+          console.error('[Auth/Firestore] ensureAuthorDocOnLogin failed:', err);
+          showToast('تعذر مزامنة ملف الكاتب مع Firestore — راجع Console للتفاصيل.');
         }
       } else {
         setCurrentUser(null);
@@ -165,12 +172,13 @@ function ExhibitionApp() {
       active = false;
       unsubAuth();
     };
-  }, []);
+  }, [showToast]);
 
-  // Real-time onSnapshot listeners for `authors` and `books` collections
+  // Real-time onSnapshot listeners for `authors` and `books` collections (after authReady)
   const activeUid = currentUser?.uid || firebaseUser?.uid || null;
 
   useEffect(() => {
+    if (!authReady) return;
     setLoadingAuthors(true);
     setLoadingBooks(true);
 
@@ -180,7 +188,10 @@ function ExhibitionApp() {
         setAuthors(list);
         setLoadingAuthors(false);
       },
-      () => setLoadingAuthors(false)
+      (err) => {
+        console.error('[Firestore] authors onSnapshot error:', err);
+        setLoadingAuthors(false);
+      }
     );
 
     const unsubBooks = subscribeToVisibleBooks(
@@ -189,14 +200,17 @@ function ExhibitionApp() {
         setBooks(list);
         setLoadingBooks(false);
       },
-      () => setLoadingBooks(false)
+      (err) => {
+        console.error('[Firestore] books onSnapshot error:', err);
+        setLoadingBooks(false);
+      }
     );
 
     return () => {
       unsubAuthors();
       unsubBooks();
     };
-  }, [activeUid]);
+  }, [authReady, activeUid]);
 
   const effectiveUser: AppUser | null = useMemo(() => {
     if (currentUser) return currentUser;
