@@ -133,7 +133,7 @@ export async function saveUserProfile(input: {
 }): Promise<AppUser> {
   const path = `users/${input.uid}`;
   const cleanName = input.name.trim().slice(0, 80);
-  const cleanEmail = input.email.trim().slice(0, 160);
+  const cleanEmail = input.email.trim().toLowerCase().slice(0, 160);
   const cleanPhoto = (input.photoUrl || '').trim().slice(0, 1000);
   const cleanPrevNote = (input.previousBooksNote || '').trim().slice(0, 500);
   const cleanBio = (input.bio || '').trim().slice(0, 500);
@@ -316,14 +316,15 @@ export async function ensureAuthorDocOnLogin(
     const existingUser = await getUserProfile(fbUser.uid).catch(() => null);
     const desiredRole: UserRole =
       hasSubmittedDraft && draft?.role === 'reader' ? 'reader' : 'author';
+    const emailPrefix = fbUser.email ? fbUser.email.split('@')[0] : '';
     const resolvedName = normalizeDisplayName(
-      (hasSubmittedDraft ? draft?.name : existingUser?.name) || fbUser.displayName
+      (hasSubmittedDraft ? draft?.name : existingUser?.name) || fbUser.displayName || emailPrefix
     );
 
     return await saveUserProfile({
       uid: fbUser.uid,
       name: resolvedName,
-      email: fbUser.email || existingUser?.email || '',
+      email: (fbUser.email || existingUser?.email || '').trim().toLowerCase(),
       photoUrl: fbUser.photoURL || existingUser?.photoUrl || '',
       role: desiredRole,
       hasPreviousBooks: hasSubmittedDraft

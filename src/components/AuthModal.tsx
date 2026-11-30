@@ -8,8 +8,16 @@ import {
   Copy,
   Check,
   AlertTriangle,
+  Mail,
+  Lock,
 } from 'lucide-react';
-import { signInWithRedirect, User as FirebaseUser } from 'firebase/auth';
+import {
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  User as FirebaseUser,
+} from 'firebase/auth';
 import { auth, googleProvider, formatGoogleAuthError } from '../firebase';
 import { AppUser, UserRole } from '../types';
 import { saveUserProfile, ensureAuthorDocOnLogin } from '../utils/firestoreService';
@@ -51,6 +59,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [previousBooksNote, setPreviousBooksNote] = useState('');
   const [bio, setBio] = useState('');
 
+  // Email / Password Fallback State
+  const [showEmailAuth, setShowEmailAuth] = useState(false);
+  const [emailMode, setEmailMode] = useState<'register' | 'login'>('register');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unauthorizedHost, setUnauthorizedHost] = useState<string | null>(null);
@@ -64,6 +78,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setHasPreviousBooks(false);
       setPreviousBooksNote('');
       setBio('');
+      setShowEmailAuth(false);
+      setEmailMode('register');
+      setEmailInput('');
+      setPasswordInput('');
       setError(externalError || null);
       setUnauthorizedHost(null);
       setCopiedHost(false);
@@ -72,36 +90,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!isOpen) return null;
 
-  const saveDraftToSession = (role: UserRole) => {
-    try {
-      const draft: PendingProfileDraft = {
-        name: name.trim(),
-        role,
-        hasPreviousBooks: role === 'author' ? hasPreviousBooks : false,
-        previousBooksNote: role === 'author' && hasPreviousBooks ? previousBooksNote : '',
-        bio: role === 'author' ? bio : '',
-      };
-      sessionStorage.setItem(PENDING_AUTH_DRAFT_KEY, JSON.stringify(draft));
-    } catch {
-      // ignore storage errors
-    }
-  };
-
-  const clearDraft = () => {
-    try {
-      sessionStorage.removeItem(PENDING_AUTH_DRAFT_KEY);
-    } catch {
-      // ignore
-    }
-  };
-
   const handleChooseReader = () => {
-    clearDraft();
     onEnterAsReader?.();
     onClose();
   };
 
-  const handleSaveProfileOrRedirect = async (e: React.FormEvent) => {
+  /**
+   * Primary Google sign-in via signInWithPopup (works cleanly without cross-origin redirect cookie blocking).
+   * If blocked on mobile, automatically opens the Email & Password fallback panel.
+   */
+  const handleGooglePopupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const role: UserRole = selectedRole || 'author';
 
@@ -116,11 +114,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
 
     try {
-      const activeUser = authUser || auth.currentUser;
+      let activeUser = authUser || auth.currentUser;
       if (!activeUser) {
-        saveDraftToSession(role);
-        await signInWithRedirect(auth, googleProvider);
-        return;
+        const cred = await signInWithPopup(auth, googleProvider);
+        activeUser = cred.user;
+        console.info('[Auth] signInWithPopup succeeded:', activeUser.uid);
       }
 
       const saved = await saveUserProfile({
@@ -133,36 +131,121 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         previousBooksNote: role === 'author' && hasPreviousBooks ? previousBooksNote : '',
         bio: role === 'author' ? bio : '',
       });
-      clearDraft();
       onSuccess(saved);
       onClose();
     } catch (err) {
+      console.error('[Auth] signInWithPopup error:', err);
       const parsed = formatGoogleAuthError(err);
       setError(parsed.message);
       setUnauthorizedHost(parsed.unauthorizedHost || null);
+      if (
+        parsed.code === 'auth/popup-blocked' ||
+        parsed.code === 'auth/popup-closed-by-user' ||
+        parsed.code === 'auth/unauthorized-domain' ||
+        parsed.code === 'auth/cancelled-popup-request'
+      ) {
+        setShowEmailAuth(true);
+      }
+    } finally {
       setLoading(false);
     }
   };
 
-  const handleQuickRedirectLogin = async () => {
+  const handleQuickGooglePopup = async () => {
     setError(null);
     setUnauthorizedHost(null);
     setLoading(true);
     try {
-      const activeUser = authUser || auth.currentUser;
-      if (activeUser) {
-        const ensured = await ensureAuthorDocOnLogin(activeUser);
-        clearDraft();
-        onSuccess(ensured);
-        onClose();
-        return;
+      let activeUser = authUser || auth.currentUser;
+      if (!activeUser) {
+        const cred = await signInWithPopup(auth, googleProvider);
+        activeUser = cred.user;
+        console.info('[Auth] quick signInWithPopup succeeded:', activeUser.uid);
       }
-      clearDraft();
-      await signInWithRedirect(auth, googleProvider);
+      const ensured = await ensureAuthorDocOnLogin(activeUser);
+      onSuccess(ensured);
+      onClose();
     } catch (err) {
+      console.error('[Auth] quick signInWithPopup error:', err);
       const parsed = formatGoogleAuthError(err);
       setError(parsed.message);
       setUnauthorizedHost(parsed.unauthorizedHost || null);
+      setShowEmailAuth(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Alternative Email & Password Authentication (createUserWithEmailAndPassword / signInWithEmailAndPassword)
+   * Bypasses Google popup / third-party cookie restrictions on mobile browsers completely.
+   */
+  const handleEmailPasswordAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = emailInput.trim().toLowerCase();
+    const cleanPassword = passwordInput;
+    const role: UserRole = selectedRole || 'author';
+
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setError('يرجى إدخال بريد إلكتروني صحيح.');
+      return;
+    }
+    if (cleanPassword.length < 6) {
+      setError('كلمة المرور يجب أن تكون 6 أحرف على الأقل.');
+      return;
+    }
+
+    if (emailMode === 'register' && name.trim().length < 2) {
+      setError('يرجى كتابة الاسم (حرفين على الأقل) لإنشاء الحساب.');
+      return;
+    }
+
+    setError(null);
+    setUnauthorizedHost(null);
+    setLoading(true);
+
+    try {
+      if (emailMode === 'register') {
+        const cleanName = name.trim().slice(0, 80);
+        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+        await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+        console.info('[Auth] createUserWithEmailAndPassword succeeded:', cred.user.uid);
+
+        const saved = await saveUserProfile({
+          uid: cred.user.uid,
+          name: cleanName,
+          email: cred.user.email || cleanEmail,
+          photoUrl: cred.user.photoURL || '',
+          role,
+          hasPreviousBooks: role === 'author' ? hasPreviousBooks : false,
+          previousBooksNote: role === 'author' && hasPreviousBooks ? previousBooksNote : '',
+          bio: role === 'author' ? bio : '',
+        });
+        onSuccess(saved);
+        onClose();
+      } else {
+        const cred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+        console.info('[Auth] signInWithEmailAndPassword succeeded:', cred.user.uid);
+        const ensured = await ensureAuthorDocOnLogin(
+          cred.user,
+          name.trim().length >= 2
+            ? {
+                name: name.trim(),
+                role,
+                hasPreviousBooks: role === 'author' ? hasPreviousBooks : false,
+                previousBooksNote: role === 'author' && hasPreviousBooks ? previousBooksNote : '',
+                bio: role === 'author' ? bio : '',
+              }
+            : null
+        );
+        onSuccess(ensured);
+        onClose();
+      }
+    } catch (err) {
+      console.error('[Auth] Email/Password auth error:', err);
+      const parsed = formatGoogleAuthError(err);
+      setError(parsed.message);
+    } finally {
       setLoading(false);
     }
   };
@@ -199,10 +282,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </h2>
             <p className="text-xs text-slate-300 mt-1">
               {!selectedRole
-                ? 'اختر صفتك — القارئ يدخل فوراً بدون Google، والكاتب يسجل عبر Google Redirect.'
+                ? 'اختر صفتك — القارئ يدخل فوراً، والكاتب يسجل عبر Google Popup أو بالإيميل وكلمة المرور.'
                 : selectedRole === 'author'
-                ? 'أدخل بياناتك ككاتب ثم اضغط المتابعة بحساب Google (إعادة التوجيه).'
-                : 'سجّل اسمك وتابع بحساب Google للمشاركة بالتعليقات والتقييمات.'}
+                ? 'أدخل بياناتك ثم سجل بحساب Google (Popup) أو بالإيميل وكلمة المرور.'
+                : 'سجّل اسمك وتابع عبر Google أو بالإيميل للمشاركة بالتعليقات والتقييمات.'}
             </p>
           </div>
           <button
@@ -215,9 +298,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        {/* Step 1: Role Chooser — "أنا قارئ" enters directly without Google; "أنا كاتب" opens registration form + Redirect */}
+        {/* Step 1: Role Chooser */}
         {!selectedRole ? (
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
@@ -233,7 +316,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
                 <div className="text-base font-black text-[#F3E5AB]">أنا كاتب / مؤلف</div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  إدخال بيانات الكاتب والتسجيل عبر Google Redirect لرفع كتبك ومتابعة الآراء.
+                  تسجيل بيانات الكاتب عبر Google (Popup) أو بالإيميل وكلمة المرور لرفع كتبك.
                 </p>
               </button>
 
@@ -247,7 +330,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
                 <div className="text-base font-black text-white">أنا قارئ</div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  دخول مباشر للمعرض لقراءة جميع الكتب المنشورة بدون تسجيل دخول في Google.
+                  دخول مباشر للمعرض لقراءة جميع الكتب المنشورة بدون تسجيل دخول.
                 </p>
               </button>
             </div>
@@ -255,130 +338,244 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <button
               type="button"
               disabled={loading}
-              onClick={handleQuickRedirectLogin}
+              onClick={handleQuickGooglePopup}
               className="w-full py-2.5 rounded-xl bg-[#0B1633] border border-slate-700 hover:border-[#D4AF37]/60 text-xs font-bold text-slate-200 cursor-pointer flex items-center justify-center gap-2"
             >
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />}
-              <span>لدي حساب كاتب بالفعل — تسجيل الدخول بحساب Google</span>
+              <span>لدي حساب كاتب بالفعل — دخول سريع عبر Google (Popup)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedRole('author');
+                setShowEmailAuth(true);
+                setEmailMode('login');
+              }}
+              className="w-full py-2.5 rounded-xl bg-[#0B1633] border border-emerald-500/40 hover:border-emerald-400 text-xs font-bold text-emerald-300 cursor-pointer flex items-center justify-center gap-2"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>دخول / إنشاء حساب بالإيميل وكلمة المرور (بديل الموبايل)</span>
             </button>
           </div>
         ) : (
-          /* Step 2: Author Registration Form + Google Redirect */
-          <form onSubmit={handleSaveProfileOrRedirect} className="space-y-4">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-300 block">
-                {selectedRole === 'author' ? 'اسم الكاتب / المؤلف' : 'اسم القارئ'}
-              </label>
-              <input
-                type="text"
-                required
-                minLength={2}
-                maxLength={80}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="اكتب الاسم كما سيظهر في المعرض"
-                className="w-full rounded-xl bg-[#0B1633] border border-slate-700 focus:border-[#D4AF37] px-3.5 py-2.5 text-sm text-white outline-none"
-              />
-            </div>
+          /* Step 2: Author/Reader Form + Google Popup + Email/Password Fallback */
+          <div className="space-y-4">
+            <form onSubmit={handleGooglePopupSubmit} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-300 block">
+                  {selectedRole === 'author' ? 'اسم الكاتب / المؤلف' : 'اسم القارئ'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="اكتب الاسم كما سيظهر في المعرض"
+                  className="w-full rounded-xl bg-[#0B1633] border border-slate-700 focus:border-[#D4AF37] px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
 
-            {selectedRole === 'author' && (
-              <>
-                <div className="rounded-xl bg-[#0B1633]/80 border border-slate-800 p-3.5 space-y-2.5">
-                  <label className="text-xs font-bold text-[#F3E5AB] block">
-                    هل ألّفت كتباً سابقة؟
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setHasPreviousBooks(true)}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer ${
-                        hasPreviousBooks
-                          ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F3E5AB]'
-                          : 'bg-[#070B17] border-slate-700 text-slate-300'
-                      }`}
-                    >
-                      نعم، ألّفت كتباً سابقة
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setHasPreviousBooks(false)}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer ${
-                        !hasPreviousBooks
-                          ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F3E5AB]'
-                          : 'bg-[#070B17] border-slate-700 text-slate-300'
-                      }`}
-                    >
-                      لا، هذا أول كتاب لي
-                    </button>
+              {selectedRole === 'author' && (
+                <>
+                  <div className="rounded-xl bg-[#0B1633]/80 border border-slate-800 p-3.5 space-y-2.5">
+                    <label className="text-xs font-bold text-[#F3E5AB] block">
+                      هل ألّفت كتباً سابقة؟
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setHasPreviousBooks(true)}
+                        className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer ${
+                          hasPreviousBooks
+                            ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F3E5AB]'
+                            : 'bg-[#070B17] border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        نعم، ألّفت كتباً سابقة
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHasPreviousBooks(false)}
+                        className={`py-2 px-3 rounded-xl border text-xs font-bold cursor-pointer ${
+                          !hasPreviousBooks
+                            ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F3E5AB]'
+                            : 'bg-[#070B17] border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        لا، هذا أول كتاب لي
+                      </button>
+                    </div>
+
+                    {hasPreviousBooks && (
+                      <div className="pt-1 space-y-1">
+                        <label className="text-[11px] text-slate-300 block">
+                          اذكر أسماء أو نبذة عن كتبك السابقة
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={500}
+                          value={previousBooksNote}
+                          onChange={(e) => setPreviousBooksNote(e.target.value)}
+                          placeholder="مثال: كتاب كذا، رواية كذا..."
+                          className="w-full rounded-lg bg-[#070B17] border border-slate-700 focus:border-[#D4AF37] px-3 py-2 text-xs text-white outline-none"
+                        />
+                      </div>
+                    )}
                   </div>
 
-                  {hasPreviousBooks && (
-                    <div className="pt-1 space-y-1">
-                      <label className="text-[11px] text-slate-300 block">
-                        اذكر أسماء أو نبذة عن كتبك السابقة
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-300 block">
+                      نبذة تعريفية عن الكاتب (اختياري)
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      value={bio}
+                      onChange={(e) => setBio(e.target.value)}
+                      placeholder="اكتب سطراً تعريفياً يظهر في ملفك الشخصي"
+                      className="w-full rounded-xl bg-[#0B1633] border border-slate-700 focus:border-[#D4AF37] px-3.5 py-2 text-sm text-white outline-none resize-none"
+                    />
+                  </div>
+                </>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-sm hover:brightness-105 disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
+              >
+                {loading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                )}
+                <span>
+                  {authUser ? 'حفظ ودخول المعرض' : 'المتابعة بحساب Google (Popup)'}
+                </span>
+              </button>
+            </form>
+
+            {/* Alternative Email & Password Auth (always accessible, auto-opened if popup is blocked) */}
+            {!authUser && (
+              <div className="border-t border-slate-800 pt-3 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setShowEmailAuth((v) => !v)}
+                  className="w-full py-2.5 px-3 rounded-xl bg-[#0B1633] border border-emerald-500/50 hover:border-emerald-400 text-emerald-300 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Mail className="w-4 h-4" />
+                  <span>
+                    {showEmailAuth
+                      ? 'إخفاء نموذج الإيميل وكلمة المرور'
+                      : 'بديل الموبايل: الدخول بالإيميل وكلمة المرور'}
+                  </span>
+                </button>
+
+                {showEmailAuth && (
+                  <form
+                    onSubmit={handleEmailPasswordAuth}
+                    className="rounded-xl bg-[#0B1633]/90 border border-emerald-500/40 p-4 space-y-3"
+                  >
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEmailMode('register')}
+                        className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                          emailMode === 'register'
+                            ? 'bg-emerald-500 text-[#05070E]'
+                            : 'bg-[#070B17] text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        إنشاء حساب جديد
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEmailMode('login')}
+                        className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                          emailMode === 'login'
+                            ? 'bg-emerald-500 text-[#05070E]'
+                            : 'bg-[#070B17] text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        لدي حساب بالإيميل
+                      </button>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-300 block">
+                        البريد الإلكتروني
                       </label>
                       <input
-                        type="text"
-                        maxLength={500}
-                        value={previousBooksNote}
-                        onChange={(e) => setPreviousBooksNote(e.target.value)}
-                        placeholder="مثال: كتاب كذا، رواية كذا..."
-                        className="w-full rounded-lg bg-[#070B17] border border-slate-700 focus:border-[#D4AF37] px-3 py-2 text-xs text-white outline-none"
+                        type="email"
+                        dir="ltr"
+                        required
+                        value={emailInput}
+                        onChange={(e) => setEmailInput(e.target.value)}
+                        placeholder="author@example.com"
+                        className="w-full rounded-lg bg-[#070B17] border border-slate-700 focus:border-emerald-400 px-3 py-2 text-xs text-white outline-none"
                       />
                     </div>
-                  )}
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-300 block">
+                        كلمة المرور (6 أحرف على الأقل)
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="password"
+                          dir="ltr"
+                          required
+                          minLength={6}
+                          value={passwordInput}
+                          onChange={(e) => setPasswordInput(e.target.value)}
+                          placeholder="••••••••"
+                          className="w-full rounded-lg bg-[#070B17] border border-slate-700 focus:border-emerald-400 pr-9 pl-3 py-2 text-xs text-white outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#05070E] font-black text-xs cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+                    >
+                      {loading ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Mail className="w-4 h-4" />
+                      )}
+                      <span>
+                        {emailMode === 'register'
+                          ? 'إنشاء الحساب وحفظ بيانات الكاتب'
+                          : 'تسجيل الدخول بالإيميل وكلمة المرور'}
+                      </span>
+                    </button>
+                  </form>
+                )}
+
+                <div className="flex items-center justify-between gap-2 text-xs pt-1">
+                  <button
+                    type="button"
+                    onClick={handleChooseReader}
+                    className="text-emerald-300 hover:underline font-bold cursor-pointer"
+                  >
+                    دخول كقارئ بدون تسجيل
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRole(null)}
+                    className="text-slate-400 hover:text-[#F3E5AB] cursor-pointer"
+                  >
+                    رجوع
+                  </button>
                 </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-300 block">
-                    نبذة تعريفية عن الكاتب (اختياري)
-                  </label>
-                  <textarea
-                    rows={2}
-                    maxLength={500}
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                    placeholder="اكتب سطراً تعريفياً يظهر في ملفك الشخصي"
-                    className="w-full rounded-xl bg-[#0B1633] border border-slate-700 focus:border-[#D4AF37] px-3.5 py-2 text-sm text-white outline-none resize-none"
-                  />
-                </div>
-              </>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-sm hover:brightness-105 disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
-            >
-              {loading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4" />
-              )}
-              <span>
-                {authUser ? 'حفظ ودخول المعرض' : 'المتابعة بحساب Google (إعادة التوجيه)'}
-              </span>
-            </button>
-
-            {!authUser && (
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={handleChooseReader}
-                  className="text-emerald-300 hover:underline font-bold cursor-pointer"
-                >
-                  دخول كقارئ بدون Google
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedRole(null)}
-                  className="text-slate-400 hover:text-[#F3E5AB] cursor-pointer"
-                >
-                  رجوع
-                </button>
               </div>
             )}
-          </form>
+          </div>
         )}
 
         {error && (

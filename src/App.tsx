@@ -14,6 +14,7 @@ import {
   ArrowRight,
   Trash2,
   Users,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   onAuthStateChanged,
@@ -297,6 +298,51 @@ function ExhibitionApp() {
   const openRoleAuth = (role: UserRole | null) => {
     setAuthInitialRole(role);
     setShowAuthModal(true);
+  };
+
+  const handleVerifyAuthState = async () => {
+    let redirectRes: unknown = null;
+    let redirectErr: unknown = null;
+    try {
+      redirectRes = await getRedirectResult(auth);
+    } catch (err) {
+      redirectErr = err;
+    }
+
+    const activeFbUser = auth.currentUser;
+    console.info('[تأكيد الدخول] Diagnostic Check:', {
+      getRedirectResult: redirectRes
+        ? {
+            uid: (redirectRes as { user?: FirebaseUser }).user?.uid || null,
+            email: (redirectRes as { user?: FirebaseUser }).user?.email || null,
+          }
+        : null,
+      getRedirectError: redirectErr || null,
+      currentUser: activeFbUser
+        ? {
+            uid: activeFbUser.uid,
+            email: activeFbUser.email,
+            displayName: activeFbUser.displayName,
+            emailVerified: activeFbUser.emailVerified,
+            providerIds: activeFbUser.providerData.map((p) => p.providerId),
+          }
+        : null,
+      appCurrentUserState: currentUser,
+    });
+
+    if (activeFbUser) {
+      setFirebaseUser(activeFbUser);
+      setEnteredAsGuestReader(true);
+      try {
+        const synced = await ensureAuthorDocOnLogin(activeFbUser);
+        setCurrentUser(synced);
+        showToast(`تم تأكيد الدخول: ${synced.name} (${synced.uid.slice(0, 6)}...) — راجع Console.`);
+      } catch {
+        showToast(`المستخدم مسجل (${activeFbUser.email || activeFbUser.uid}) — راجع Console.`);
+      }
+    } else {
+      showToast('currentUser = null (غير مسجّل دخول بعد) — تمت الطباعة في Console.');
+    }
   };
 
   const showWelcomeBanner =
@@ -637,6 +683,32 @@ function ExhibitionApp() {
         ) : (
           /* Main Catalog Page: Always renders "المؤلفون" & "الكتب" from Firestore (even if empty) */
           <div className="max-w-5xl mx-auto px-4 py-8 space-y-10">
+            {/* Quick Auth Confirmation Bar ("تأكيد الدخول") */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#070B17]/90 border border-slate-800 px-4 py-3">
+              <div className="text-xs text-slate-300">
+                {isSignedIn ? (
+                  <span>
+                    أنت مسجّل الدخول الآن باسم{' '}
+                    <strong className="text-[#F3E5AB]">{displayName}</strong>
+                  </span>
+                ) : (
+                  <span>
+                    غير مسجّل الدخول حالياً — يمكنك الدخول عبر Google (Popup) أو بالإيميل وكلمة
+                    المرور
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleVerifyAuthState}
+                className="px-3.5 py-2 rounded-xl bg-[#0B1633] hover:bg-[#10204A] border border-[#D4AF37]/60 text-[#F3E5AB] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
+                <span>تأكيد الدخول</span>
+              </button>
+            </div>
+
             {/* Non-blocking Role Banner when not signed in */}
             {showWelcomeBanner && (
               <section className="rounded-2xl bg-[#070B17]/95 border border-[#D4AF37]/45 p-6 space-y-5 shadow-2xl">
@@ -651,8 +723,8 @@ function ExhibitionApp() {
                       مرحباً بك في معرض الكتب — هل أنت كاتب أم قارئ؟
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                      القارئ يتصفح الكتب والمؤلفين فوراً بدون حساب، والكاتب يسجل عبر Google للنشر
-                      والحفظ في Firebase.
+                      القارئ يتصفح الكتب والمؤلفين فوراً بدون حساب، والكاتب يسجل عبر Google (Popup)
+                      أو بالإيميل وكلمة المرور.
                     </p>
                   </div>
                 </div>
@@ -671,8 +743,8 @@ function ExhibitionApp() {
                     </div>
                     <div className="text-lg font-black text-[#F3E5AB]">أنا كاتب / مؤلف</div>
                     <p className="text-xs text-slate-300 leading-relaxed">
-                      تسجيل بيانات الكاتب والدخول عبر Google Redirect لرفع الكتب والتحكم في
-                      خصوصيتها.
+                      تسجيل بيانات الكاتب والدخول عبر Google (Popup) أو بالإيميل لرفع الكتب
+                      والتحكم في خصوصيتها.
                     </p>
                   </button>
 
@@ -978,6 +1050,10 @@ function ExhibitionApp() {
         onAuthorReady={(user) => {
           setCurrentUser(user);
           setEnteredAsGuestReader(true);
+        }}
+        onRequestEmailAuth={() => {
+          setShowUploadModal(false);
+          openRoleAuth('author');
         }}
         onClose={() => setShowUploadModal(false)}
         onUploadedAndConfigured={handleBookUploaded}

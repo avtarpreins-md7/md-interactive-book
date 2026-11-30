@@ -104,26 +104,50 @@ export function formatGoogleAuthError(err: unknown): {
   if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed')) {
     return {
       code: 'auth/popup-closed-by-user',
-      message: 'تم إغلاق نافذة تسجيل الدخول قبل إتمامها. حاول مرة أخرى أو استخدم تسجيل الدخول عبر إعادة التوجيه.',
+      message: 'تم إغلاق نافذة Google قبل إتمام الدخول. يمكنك المحاولة مرة أخرى أو استخدام الدخول بالإيميل وكلمة المرور أدناه.',
     };
   }
   if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
     return {
       code: 'auth/popup-blocked',
-      message: 'المتصفح منع النافذة المنبثقة. اضغط على «تسجيل الدخول عبر إعادة التوجيه (مناسب للهاتف)».',
+      message: 'المتصفح منع النافذة المنبثقة (Popup) على هذا الجهاز. استخدم نموذج الإيميل وكلمة المرور البديل أدناه فوراً.',
     };
   }
   if (code === 'auth/operation-not-allowed') {
     return {
       code: 'auth/operation-not-allowed',
-      message: 'تسجيل الدخول عبر Google غير مفعّل في Firebase Console ← Authentication ← Sign-in method.',
+      message: 'طريقة الدخول هذه غير مفعّلة بعد في Firebase Console ← Authentication ← Sign-in method (تأكد من تفعيل Google أو Email/Password).',
+    };
+  }
+  if (code === 'auth/email-already-in-use') {
+    return {
+      code,
+      message: 'هذا البريد الإلكتروني مسجّل بالفعل. اختر «تسجيل الدخول بالإيميل» وأدخل كلمة المرور.',
+    };
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return {
+      code,
+      message: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+    };
+  }
+  if (code === 'auth/weak-password') {
+    return {
+      code,
+      message: 'كلمة المرور ضعيفة — يرجى إدخال 6 أحرف على الأقل.',
+    };
+  }
+  if (code === 'auth/invalid-email') {
+    return {
+      code,
+      message: 'صيغة البريد الإلكتروني غير صحيحة.',
     };
   }
   return {
     code,
     message: code
-      ? `تعذر تسجيل الدخول عبر Google (${code}). يرجى المحاولة مرة أخرى.`
-      : 'تعذر تسجيل الدخول عبر Google. يرجى المحاولة مرة أخرى.',
+      ? `تعذر تسجيل الدخول (${code}). يرجى المحاولة مرة أخرى أو استخدام الإيميل وكلمة المرور.`
+      : 'تعذر تسجيل الدخول. يرجى المحاولة مرة أخرى أو استخدام الإيميل وكلمة المرور.',
   };
 }
 

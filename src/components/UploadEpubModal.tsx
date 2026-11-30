@@ -15,7 +15,7 @@ import {
   Download,
   FileUp,
 } from 'lucide-react';
-import { signInWithRedirect } from 'firebase/auth';
+import { signInWithPopup } from 'firebase/auth';
 import { auth, googleProvider, formatGoogleAuthError } from '../firebase';
 import { AppUser, BookSourceFormat, BookSummary, BookVisibility } from '../types';
 import { parseEpubFile, ParsedEpubChapter } from '../utils/epubParser';
@@ -41,6 +41,7 @@ interface UploadEpubModalProps {
   initialMode?: UploadModalStartMode;
   author: AppUser | null;
   onAuthorReady: (user: AppUser) => void;
+  onRequestEmailAuth?: () => void;
   onClose: () => void;
   onUploadedAndConfigured: (book: BookSummary) => void;
 }
@@ -53,6 +54,7 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
   initialMode = 'choose',
   author,
   onAuthorReady,
+  onRequestEmailAuth,
   onClose,
   onUploadedAndConfigured,
 }) => {
@@ -132,14 +134,15 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
   };
 
   /**
-   * Ensures there is an authenticated Google account with `role: 'author'` in Firestore.
-   * Uses `signInWithRedirect` cleanly when not signed in yet.
+   * Ensures there is an authenticated account with an `authors/{uid}` record in Firestore.
+   * Uses `signInWithPopup` when not signed in yet.
    */
   const ensureVerifiedAuthor = async (): Promise<AppUser | null> => {
-    const fbUser = auth.currentUser;
+    let fbUser = auth.currentUser;
     if (!fbUser) {
-      await signInWithRedirect(auth, googleProvider);
-      return null;
+      const cred = await signInWithPopup(auth, googleProvider);
+      fbUser = cred.user;
+      console.info('[Auth] Upload modal signInWithPopup succeeded:', fbUser.uid);
     }
 
     const ensured = await ensureAuthorDocOnLogin(fbUser);
@@ -673,8 +676,17 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
             )}
 
             {error && (
-              <div className="rounded-xl bg-rose-950/60 border border-rose-500/60 px-3.5 py-2 text-xs text-rose-200 font-semibold">
-                {error}
+              <div className="rounded-xl bg-rose-950/60 border border-rose-500/60 px-3.5 py-2.5 text-xs text-rose-200 font-semibold space-y-2">
+                <div>{error}</div>
+                {!activeAuthor && onRequestEmailAuth && (
+                  <button
+                    type="button"
+                    onClick={onRequestEmailAuth}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-[#05070E] font-black text-[11px] cursor-pointer"
+                  >
+                    الدخول بالإيميل وكلمة المرور بدلاً من Google
+                  </button>
+                )}
               </div>
             )}
 
@@ -867,8 +879,17 @@ export const UploadEpubModal: React.FC<UploadEpubModalProps> = ({
             )}
 
             {error && (
-              <div className="rounded-xl bg-rose-950/60 border border-rose-500/60 px-3.5 py-2 text-xs text-rose-200 font-semibold">
-                {error}
+              <div className="rounded-xl bg-rose-950/60 border border-rose-500/60 px-3.5 py-2.5 text-xs text-rose-200 font-semibold space-y-2">
+                <div>{error}</div>
+                {!activeAuthor && onRequestEmailAuth && (
+                  <button
+                    type="button"
+                    onClick={onRequestEmailAuth}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-[#05070E] font-black text-[11px] cursor-pointer"
+                  >
+                    الدخول بالإيميل وكلمة المرور بدلاً من Google
+                  </button>
+                )}
               </div>
             )}
 

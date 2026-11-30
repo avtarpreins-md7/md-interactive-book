@@ -30,7 +30,7 @@ service cloud.firestore {
     }
 
     function isOwner(userId) {
-      return isVerifiedUser() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isAdmin() {
@@ -154,7 +154,7 @@ service cloud.firestore {
         || (resource != null && existing().visibility == 'public')
       );
       allow list: if resource.data.visibility == 'public'
-        || (isVerifiedUser() && resource.data.uid == request.auth.uid)
+        || (isSignedIn() && resource.data.uid == request.auth.uid)
         || isAdmin();
       allow create: if isValidId(authorId)
         && isOwner(authorId)
@@ -181,12 +181,12 @@ service cloud.firestore {
     match /books/{bookId} {
       allow get: if isValidId(bookId) && (
         isAdmin()
-        || (resource != null && (existing().visibility == 'public' || (isVerifiedUser() && existing().authorId == request.auth.uid)))
+        || (resource != null && (existing().visibility == 'public' || (isSignedIn() && existing().authorId == request.auth.uid)))
       );
       allow list: if resource.data.visibility == 'public'
-        || (isVerifiedUser() && resource.data.authorId == request.auth.uid)
+        || (isSignedIn() && resource.data.authorId == request.auth.uid)
         || isAdmin();
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(bookId)
         && isValidBook(incoming())
         && incoming().id == bookId
@@ -194,7 +194,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isAuthorUser(request.auth.uid);
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(bookId)
         && isValidBook(incoming())
         && (
@@ -208,7 +208,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['visibility', 'title', 'description', 'coverDataUrl', 'fileUrl', 'sourceFormat', 'chaptersCount', 'chapterTitles', 'updatedAt'])
           )
         );
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(bookId)
         && (existing().authorId == request.auth.uid || isAdmin());
 
@@ -216,13 +216,13 @@ service cloud.firestore {
       match /chapters/{chapterId} {
         allow get: if isValidId(bookId) && isValidId(chapterId) && (
           get(/databases/$(database)/documents/books/$(bookId)).data.visibility == 'public'
-          || (isVerifiedUser() && get(/databases/$(database)/documents/books/$(bookId)).data.authorId == request.auth.uid)
+          || (isSignedIn() && get(/databases/$(database)/documents/books/$(bookId)).data.authorId == request.auth.uid)
           || isAdmin()
         );
         allow list: if resource.data.visibility == 'public'
-          || (isVerifiedUser() && resource.data.authorId == request.auth.uid)
+          || (isSignedIn() && resource.data.authorId == request.auth.uid)
           || isAdmin();
-        allow create: if isVerifiedUser()
+        allow create: if isSignedIn()
           && isValidId(bookId)
           && isValidId(chapterId)
           && isValidChapter(incoming())
@@ -236,7 +236,7 @@ service cloud.firestore {
             || (exists(/databases/$(database)/documents/books/$(bookId))
               && get(/databases/$(database)/documents/books/$(bookId)).data.authorId == request.auth.uid)
           );
-        allow update: if isVerifiedUser()
+        allow update: if isSignedIn()
           && isValidId(bookId)
           && isValidId(chapterId)
           && isValidChapter(incoming())
@@ -251,7 +251,7 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['visibility', 'title', 'paragraphs', 'order'])
             )
           );
-        allow delete: if isVerifiedUser()
+        allow delete: if isSignedIn()
           && isValidId(bookId)
           && isValidId(chapterId)
           && (existing().authorId == request.auth.uid || isAdmin());
@@ -262,13 +262,13 @@ service cloud.firestore {
     match /comments/{commentId} {
       allow get: if isValidId(commentId) && (
         existing().visibility == 'public'
-        || (isVerifiedUser() && (existing().authorId == request.auth.uid || existing().readerUid == request.auth.uid))
+        || (isSignedIn() && (existing().authorId == request.auth.uid || existing().readerUid == request.auth.uid))
         || isAdmin()
       );
       allow list: if resource.data.visibility == 'public'
-        || (isVerifiedUser() && (resource.data.authorId == request.auth.uid || resource.data.readerUid == request.auth.uid))
+        || (isSignedIn() && (resource.data.authorId == request.auth.uid || resource.data.readerUid == request.auth.uid))
         || isAdmin();
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(commentId)
         && isValidComment(incoming())
         && incoming().id == commentId
@@ -282,7 +282,7 @@ service cloud.firestore {
         && incoming().authorId == get(/databases/$(database)/documents/books/$(incoming().bookId)).data.authorId
         && incoming().bookTitle == get(/databases/$(database)/documents/books/$(incoming().bookId)).data.title
         && incoming().visibility == get(/databases/$(database)/documents/books/$(incoming().bookId)).data.visibility;
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(commentId)
         && isValidComment(incoming())
         && (
@@ -297,7 +297,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['visibility'])
           )
         );
-      allow delete: if isVerifiedUser()
+      allow delete: if isSignedIn()
         && isValidId(commentId)
         && (existing().readerUid == request.auth.uid || existing().authorId == request.auth.uid || isAdmin());
     }
