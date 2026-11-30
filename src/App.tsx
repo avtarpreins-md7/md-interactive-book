@@ -381,87 +381,45 @@ function ExhibitionApp() {
         }}
       />
 
-      {/* Top Navigation Header */}
+      {/* Top Navigation Header — compact single-line horizontal controls */}
       <header className="sticky top-0 z-40 bg-[#070B17]/95 backdrop-blur-md border-b border-[#D4AF37]/30">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-1.5">
+          {/* Brand */}
           <button
             type="button"
             onClick={() => {
               setEnteredAsGuestReader(true);
               setView({ type: 'catalog' });
             }}
-            className="flex items-center gap-3 text-right cursor-pointer"
+            className="flex items-center gap-2 text-right cursor-pointer shrink-0 order-1"
           >
             <img
               src="/pwa-192x192.png"
               alt="معرض الكتب"
-              className="w-10 h-10 rounded-xl border border-[#D4AF37]/60 shadow-sm shrink-0"
+              className="w-8 h-8 rounded-lg border border-[#D4AF37]/60 shadow-sm shrink-0"
             />
-            <div>
-              <h1 className="text-lg font-black text-[#F3E5AB] leading-tight">معرض الكتب</h1>
-              <p className="text-[11px] text-slate-400">مكتبة EPUB / PDF ومحول النصوص</p>
-            </div>
+            <h1 className="text-base sm:text-lg font-black text-[#F3E5AB] leading-none whitespace-nowrap">
+              معرض الكتب
+            </h1>
           </button>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <PWAInstallButton variant="dark" />
-
-            <button
-              type="button"
-              onClick={() => setView({ type: 'publisher' })}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer ${
-                view.type === 'publisher'
-                  ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F3E5AB]'
-                  : 'bg-[#0B1633] border-[#D4AF37]/45 hover:border-[#D4AF37] text-[#F3E5AB]'
-              }`}
-            >
-              <PenTool className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span>بوابة الناشر</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openUploadModal('choose')}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-xs flex items-center gap-1.5 hover:brightness-105 cursor-pointer shadow-md"
-            >
-              <Plus className="w-4 h-4" />
-              <span>ارفع كتاب جديد</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openUploadModal('file')}
-              className="px-3 py-2 rounded-xl bg-[#0B1633] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[#F3E5AB] font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5 text-[#D4AF37]" />
-              <span>رفع ملف EPUB / PDF</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openUploadModal('text')}
-              className="px-3 py-2 rounded-xl bg-[#0B1633] border border-emerald-500/60 hover:border-emerald-400 text-emerald-300 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>تحويل نص لكتاب</span>
-            </button>
-
-            {/* Hide "دخول / إنشاء حساب" when signed in; show Google photo, name, and "حسابي" button */}
+          {/* User Account / Sign-in (stays on first line on mobile, far end on desktop) */}
+          <div className="flex items-center shrink-0 order-2 lg:order-3">
             {isSignedIn ? (
-              <div className="flex items-center gap-2 rounded-xl bg-[#0B1633] border border-[#D4AF37]/50 pr-2 pl-1.5 py-1">
+              <div className="flex items-center gap-1.5 rounded-lg bg-[#0B1633] border border-[#D4AF37]/50 pr-1.5 pl-1 py-0.5">
                 <AuthorAvatar
                   name={displayName}
                   avatarUrl={displayPhoto}
-                  sizeClass="w-8 h-8"
-                  textSizeClass="text-xs"
+                  sizeClass="w-7 h-7"
+                  textSizeClass="text-[11px]"
                 />
-                <span className="text-xs font-bold text-slate-100 max-w-[120px] truncate">
+                <span className="text-[11px] sm:text-xs font-bold text-slate-100 max-w-[85px] sm:max-w-[120px] truncate">
                   {displayName}
                 </span>
                 <button
                   type="button"
                   onClick={() => setView({ type: 'profile' })}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-black cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                     view.type === 'profile'
                       ? 'bg-[#D4AF37] text-[#05070E]'
                       : 'bg-[#D4AF37]/20 hover:bg-[#D4AF37]/30 text-[#F3E5AB]'
@@ -474,13 +432,61 @@ function ExhibitionApp() {
               <button
                 type="button"
                 onClick={() => openRoleAuth(null)}
-                className="px-3.5 py-2 rounded-xl bg-[#0B1633] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[#F3E5AB] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg bg-[#0B1633] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[#F3E5AB] text-[11px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <User className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <User className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
                 <span>دخول / إنشاء حساب</span>
               </button>
             )}
           </div>
+
+          {/* All top action buttons aligned horizontally in one single line */}
+          <nav
+            aria-label="أدوات المعرض السريعة"
+            className="w-full lg:w-auto lg:flex-1 order-3 lg:order-2 flex items-center lg:justify-center gap-1.5 overflow-x-auto no-scrollbar pt-1.5 lg:pt-0 border-t border-[#D4AF37]/15 lg:border-t-0"
+          >
+            <PWAInstallButton variant="dark" />
+
+            <button
+              type="button"
+              onClick={() => openUploadModal('choose')}
+              className="px-2.5 py-1.5 sm:px-3 rounded-lg bg-gradient-to-r from-[#D4AF37] via-[#E8C864] to-[#C89B2B] text-[#05070E] font-black text-[11px] sm:text-xs flex items-center gap-1 hover:brightness-105 cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>ارفع كتاب جديد</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setView({ type: 'publisher' })}
+              className={`px-2.5 py-1.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                view.type === 'publisher'
+                  ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F3E5AB]'
+                  : 'bg-[#0B1633] border-[#D4AF37]/45 hover:border-[#D4AF37] text-[#F3E5AB]'
+              }`}
+            >
+              <PenTool className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+              <span>بوابة الناشر</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openUploadModal('file')}
+              className="px-2.5 py-1.5 sm:px-3 rounded-lg bg-[#0B1633] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[#F3E5AB] font-extrabold text-[11px] sm:text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+              <span>رفع ملف EPUB / PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openUploadModal('text')}
+              className="px-2.5 py-1.5 sm:px-3 rounded-lg bg-[#0B1633] border border-emerald-500/60 hover:border-emerald-400 text-emerald-300 font-extrabold text-[11px] sm:text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>تحويل نص لكتاب</span>
+            </button>
+          </nav>
         </div>
       </header>
 
