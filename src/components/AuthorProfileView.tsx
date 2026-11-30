@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   ArrowRight,
-  User,
   PenTool,
   LogOut,
   Globe,
@@ -12,9 +11,16 @@ import {
   BookOpen,
   Plus,
   Loader2,
+  Camera,
 } from 'lucide-react';
 import { AppUser, BookComment, BookSummary, BookVisibility } from '../types';
-import { fetchAuthorComments } from '../utils/firestoreService';
+import {
+  fetchAuthorComments,
+  uploadAuthorAvatar,
+  updateAuthorAvatarUrl,
+} from '../utils/firestoreService';
+import { resizeAvatarImage } from '../utils/imageResize';
+import { AuthorAvatar } from './AuthorAvatar';
 
 interface AuthorProfileViewProps {
   user: AppUser;
@@ -26,6 +32,7 @@ interface AuthorProfileViewProps {
   onOpenBook: (bookId: string) => void;
   onTogglePrivacy: (bookId: string, next: BookVisibility) => Promise<void>;
   onDeleteBook: (bookId: string) => Promise<void>;
+  onAvatarUpdated?: (avatarUrl: string) => void;
 }
 
 export const AuthorProfileView: React.FC<AuthorProfileViewProps> = ({
@@ -38,9 +45,35 @@ export const AuthorProfileView: React.FC<AuthorProfileViewProps> = ({
   onOpenBook,
   onTogglePrivacy,
   onDeleteBook,
+  onAvatarUpdated,
 }) => {
   const [comments, setComments] = useState<BookComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setAvatarError('يرجى اختيار ملف صورة صالح.');
+      return;
+    }
+
+    setAvatarError(null);
+    setUploadingAvatar(true);
+    try {
+      const { blob, dataUrl } = await resizeAvatarImage(file, 240);
+      const uploadedUrl = await uploadAuthorAvatar(user.uid, blob, dataUrl);
+      const savedUrl = await updateAuthorAvatarUrl(user.uid, uploadedUrl);
+      onAvatarUpdated?.(savedUrl);
+    } catch {
+      setAvatarError('تعذر تحديث الصورة الآن. حاول مرة أخرى.');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   useEffect(() => {
     if (user.role !== 'author') return;
@@ -87,19 +120,31 @@ export const AuthorProfileView: React.FC<AuthorProfileViewProps> = ({
       <div className="rounded-2xl bg-[#070B17] border border-[#D4AF37]/45 p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-[#0B1633] border-2 border-[#D4AF37] overflow-hidden flex items-center justify-center text-[#F3E5AB] shrink-0">
-              {user.photoUrl ? (
-                <img
-                  src={user.photoUrl}
-                  alt={user.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
+            <div className="relative shrink-0">
+              <AuthorAvatar
+                name={user.name}
+                avatarUrl={user.avatarUrl || user.photoUrl}
+                sizeClass="w-16 h-16"
+                textSizeClass="text-2xl"
+              />
+              <label
+                className="absolute -bottom-1 -left-1 w-7 h-7 rounded-full bg-[#D4AF37] text-[#05070E] border-2 border-[#070B17] flex items-center justify-center cursor-pointer shadow-md hover:brightness-110"
+                title="تغيير صورة الملف الشخصي"
+                aria-label="تغيير صورة الملف الشخصي"
+              >
+                {uploadingAvatar ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingAvatar}
+                  onChange={handleAvatarChange}
+                  className="hidden"
                 />
-              ) : user.role === 'author' ? (
-                <PenTool className="w-7 h-7" />
-              ) : (
-                <User className="w-7 h-7" />
-              )}
+              </label>
             </div>
             <div className="space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
@@ -111,6 +156,7 @@ export const AuthorProfileView: React.FC<AuthorProfileViewProps> = ({
               <p className="text-xs text-slate-300" dir="ltr">
                 {user.email}
               </p>
+              {avatarError && <p className="text-[11px] text-rose-300 font-bold">{avatarError}</p>}
             </div>
           </div>
 

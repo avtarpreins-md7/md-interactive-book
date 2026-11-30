@@ -46,11 +46,12 @@ service cloud.firestore {
     // Validation Blueprints
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'name', 'email', 'role', 'hasPreviousBooks', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'email', 'photoUrl', 'role', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'photoUrl', 'avatarUrl', 'role', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 200000))
         && data.role in ['author', 'reader']
         && data.hasPreviousBooks is bool
         && (!('previousBooksNote' in data) || (data.previousBooksNote is string && data.previousBooksNote.size() <= 500))
@@ -61,10 +62,11 @@ service cloud.firestore {
 
     function isValidAuthorProfile(data) {
       return data.keys().hasAll(['uid', 'name', 'visibility', 'hasPreviousBooks', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'photoUrl', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'visibility', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'photoUrl', 'avatarUrl', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'visibility', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
         && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 200000))
         && data.hasPreviousBooks is bool
         && (!('previousBooksNote' in data) || (data.previousBooksNote is string && data.previousBooksNote.size() <= 500))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 500))
@@ -140,7 +142,7 @@ service cloud.firestore {
             && incoming().email == existing().email
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoUrl', 'role', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoUrl', 'avatarUrl', 'role', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'updatedAt'])
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
@@ -171,7 +173,7 @@ service cloud.firestore {
             && incoming().uid == existing().uid
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoUrl', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'visibility', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoUrl', 'avatarUrl', 'hasPreviousBooks', 'previousBooksNote', 'bio', 'visibility', 'updatedAt'])
           )
         );
       allow delete: if isValidId(authorId) && (isOwner(authorId) || isAdmin());

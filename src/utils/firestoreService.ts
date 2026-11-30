@@ -64,16 +64,53 @@ function mapBookDoc(id: string, d: DocumentData): BookSummary {
 }
 
 function mapAuthorDoc(id: string, d: DocumentData): PublicAuthor {
+  const rawAvatar =
+    typeof d.avatarUrl === 'string' && d.avatarUrl
+      ? d.avatarUrl
+      : typeof d.photoUrl === 'string'
+      ? d.photoUrl
+      : '';
   return {
     uid: typeof d.uid === 'string' && d.uid ? d.uid : id,
     name: typeof d.name === 'string' && d.name ? d.name : 'مؤلف',
     photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : '',
+    avatarUrl: rawAvatar,
     hasPreviousBooks: Boolean(d.hasPreviousBooks),
     previousBooksNote: typeof d.previousBooksNote === 'string' ? d.previousBooksNote : '',
     bio: typeof d.bio === 'string' ? d.bio : '',
     visibility: d.visibility === 'private' ? 'private' : 'public',
     createdAtMs: toMillis(d.createdAt),
   };
+}
+
+/**
+ * Uploads the author avatar to Firebase Storage at `avatars/{uid}.jpg`.
+ * Falls back cleanly to Base64 data URL if Firebase Storage isn't active or times out.
+ */
+export async function uploadAuthorAvatar(
+  uid: string,
+  fileOrBlob: Blob,
+  base64Fallback: string
+): Promise<string> {
+  const safeFallback = (base64Fallback || '').trim().slice(0, 195000);
+  const targetRef = storageRef(storage, `avatars/${uid}.jpg`);
+  try {
+    const uploadPromise = (async () => {
+      const snap = await uploadBytes(targetRef, fileOrBlob, {
+        contentType: 'image/jpeg',
+      });
+      return await getDownloadURL(snap.ref);
+    })();
+    const timeoutPromise = new Promise<string>((_, reject) =>
+      setTimeout(() => reject(new Error('Storage avatar upload timeout')), 6500)
+    );
+    const url = await Promise.race([uploadPromise, timeoutPromise]);
+    console.info('[Storage] Avatar uploaded to avatars/' + uid + '.jpg:', url);
+    return url.slice(0, 1000);
+  } catch (err) {
+    console.warn('[Storage] Avatar upload failed, using Base64 fallback in avatarUrl:', err);
+    return safeFallback;
+  }
 }
 
 async function tryUploadBookFileToStorage(
@@ -105,11 +142,18 @@ export async function getUserProfile(uid: string): Promise<AppUser | null> {
     const snap = await getDoc(doc(db, 'users', uid));
     if (!snap.exists()) return null;
     const d = snap.data();
+    const rawAvatar =
+      typeof d.avatarUrl === 'string' && d.avatarUrl
+        ? d.avatarUrl
+        : typeof d.photoUrl === 'string'
+        ? d.photoUrl
+        : '';
     return {
       uid: d.uid,
       name: d.name,
       email: d.email,
       photoUrl: typeof d.photoUrl === 'string' ? d.photoUrl : '',
+      avatarUrl: rawAvatar,
       role: d.role === 'author' ? 'author' : 'reader',
       hasPreviousBooks: Boolean(d.hasPreviousBooks),
       previousBooksNote: typeof d.previousBooksNote === 'string' ? d.previousBooksNote : '',
@@ -126,6 +170,7 @@ export async function saveUserProfile(input: {
   name: string;
   email: string;
   photoUrl?: string;
+  avatarUrl?: string;
   role: UserRole;
   hasPreviousBooks: boolean;
   previousBooksNote?: string;
@@ -135,6 +180,7 @@ export async function saveUserProfile(input: {
   const cleanName = input.name.trim().slice(0, 80);
   const cleanEmail = input.email.trim().toLowerCase().slice(0, 160);
   const cleanPhoto = (input.photoUrl || '').trim().slice(0, 1000);
+  const cleanAvatar = (input.avatarUrl || cleanPhoto || '').trim().slice(0, 195000);
   const cleanPrevNote = (input.previousBooksNote || '').trim().slice(0, 500);
   const cleanBio = (input.bio || '').trim().slice(0, 500);
 
@@ -155,6 +201,7 @@ export async function saveUserProfile(input: {
         updatedAt: serverTimestamp(),
       };
       if (cleanPhoto) updatePayload.photoUrl = cleanPhoto;
+      if (cleanAvatar) updatePayload.avatarUrl = cleanAvatar;
       if (cleanPrevNote) updatePayload.previousBooksNote = cleanPrevNote;
       if (cleanBio) updatePayload.bio = cleanBio;
 
@@ -173,6 +220,7 @@ export async function saveUserProfile(input: {
         updatedAt: serverTimestamp(),
       };
       if (cleanPhoto) createPayload.photoUrl = cleanPhoto;
+      if (cleanAvatar) createPayload.avatarUrl = cleanAvatar;
       if (cleanPrevNote) createPayload.previousBooksNote = cleanPrevNote;
       if (cleanBio) createPayload.bio = cleanBio;
 
@@ -182,6 +230,7 @@ export async function saveUserProfile(input: {
         name: cleanName,
         email: cleanEmail,
         photoUrl: cleanPhoto,
+        avatarUrl: cleanAvatar,
         role: input.role,
         hasPreviousBooks: Boolean(input.hasPreviousBooks),
         previousBooksNote: cleanPrevNote,
@@ -203,6 +252,7 @@ export async function saveUserProfile(input: {
           updatedAt: serverTimestamp(),
         };
         if (cleanPhoto) authorUpdate.photoUrl = cleanPhoto;
+        if (cleanAvatar) authorUpdate.avatarUrl = cleanAvatar;
         if (cleanPrevNote) authorUpdate.previousBooksNote = cleanPrevNote;
         if (cleanBio) authorUpdate.bio = cleanBio;
         await setDoc(authorRef, authorUpdate, { merge: true });
@@ -216,16 +266,48 @@ export async function saveUserProfile(input: {
           updatedAt: serverTimestamp(),
         };
         if (cleanPhoto) authorCreate.photoUrl = cleanPhoto;
+        if (cleanAvatar) authorCreate.avatarUrl = cleanAvatar;
         if (cleanPrevNote) authorCreate.previousBooksNote = cleanPrevNote;
         if (cleanBio) authorCreate.bio = cleanBio;
         await setDoc(authorRef, authorCreate);
       }
+      console.info('[Firestore] authors/' + input.uid + ' saved with avatarUrl:', Boolean(cleanAvatar));
     }
 
     return savedUser;
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('{')) throw error;
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateAuthorAvatarUrl(uid: string, avatarUrl: string): Promise<string> {
+  const cleanAvatar = avatarUrl.trim().slice(0, 195000);
+  if (!cleanAvatar) throw new Error('رابط الصورة غير صالح.');
+
+  try {
+    const authorRef = doc(db, 'authors', uid);
+    const authorSnap = await getDoc(authorRef);
+    if (authorSnap.exists()) {
+      await setDoc(
+        authorRef,
+        { avatarUrl: cleanAvatar, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    }
+
+    const userRef = doc(db, 'users', uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      await setDoc(
+        userRef,
+        { avatarUrl: cleanAvatar, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    }
+    return cleanAvatar;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `authors/${uid}`);
   }
 }
 
@@ -238,6 +320,7 @@ export async function ensureAuthorDocOnLogin(
   draft?: {
     name?: string;
     role?: UserRole;
+    avatarUrl?: string;
     hasPreviousBooks?: boolean;
     previousBooksNote?: string;
     bio?: string;
@@ -256,13 +339,13 @@ export async function ensureAuthorDocOnLogin(
     });
 
     if (authorSnap.exists()) {
-      // Existing author found -> do NOT overwrite with a brand new record unless user just submitted an explicit registration form
       if (hasSubmittedDraft && draft) {
         return await saveUserProfile({
           uid: fbUser.uid,
           name: draft.name!.trim(),
           email: fbUser.email || '',
           photoUrl: fbUser.photoURL || '',
+          avatarUrl: draft.avatarUrl || fbUser.photoURL || '',
           role: draft.role === 'reader' ? 'reader' : 'author',
           hasPreviousBooks: Boolean(draft.hasPreviousBooks),
           previousBooksNote: draft.previousBooksNote || '',
@@ -271,15 +354,21 @@ export async function ensureAuthorDocOnLogin(
       }
 
       const d = authorSnap.data();
+      const resolvedAvatar =
+        (typeof d.avatarUrl === 'string' && d.avatarUrl) ||
+        (typeof d.photoUrl === 'string' && d.photoUrl) ||
+        fbUser.photoURL ||
+        '';
       let existingUser = await getUserProfile(fbUser.uid).catch(() => null);
       if (!existingUser) {
         await setDoc(doc(db, 'users', fbUser.uid), {
           uid: fbUser.uid,
           name: normalizeDisplayName(d.name || fbUser.displayName),
-          email: (fbUser.email || '').slice(0, 160),
+          email: (fbUser.email || '').trim().toLowerCase().slice(0, 160),
           ...(fbUser.photoURL || d.photoUrl
             ? { photoUrl: String(d.photoUrl || fbUser.photoURL).slice(0, 1000) }
             : {}),
+          ...(resolvedAvatar ? { avatarUrl: resolvedAvatar.slice(0, 195000) } : {}),
           role: 'author',
           hasPreviousBooks: Boolean(d.hasPreviousBooks),
           ...(typeof d.previousBooksNote === 'string' && d.previousBooksNote
@@ -301,6 +390,7 @@ export async function ensureAuthorDocOnLogin(
           existingUser?.photoUrl ||
           fbUser.photoURL ||
           '',
+        avatarUrl: resolvedAvatar || existingUser?.avatarUrl || '',
         role: 'author',
         hasPreviousBooks: Boolean(d.hasPreviousBooks),
         previousBooksNote:
@@ -326,6 +416,11 @@ export async function ensureAuthorDocOnLogin(
       name: resolvedName,
       email: (fbUser.email || existingUser?.email || '').trim().toLowerCase(),
       photoUrl: fbUser.photoURL || existingUser?.photoUrl || '',
+      avatarUrl:
+        (hasSubmittedDraft ? draft?.avatarUrl : '') ||
+        existingUser?.avatarUrl ||
+        fbUser.photoURL ||
+        '',
       role: desiredRole,
       hasPreviousBooks: hasSubmittedDraft
         ? Boolean(draft?.hasPreviousBooks)

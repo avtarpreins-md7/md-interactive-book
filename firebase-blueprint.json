@@ -25,6 +25,10 @@
           "type": "string",
           "maxLength": 1000
         },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 200000
+        },
         "role": {
           "type": "string",
           "enum": ["author", "reader"]
@@ -70,6 +74,10 @@
         "photoUrl": {
           "type": "string",
           "maxLength": 1000
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 200000
         },
         "hasPreviousBooks": {
           "type": "boolean"

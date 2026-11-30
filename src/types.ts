@@ -5,6 +5,7 @@ export interface AppUser {
   name: string;
   email: string;
   photoUrl?: string;
+  avatarUrl?: string;
   role: UserRole;
   hasPreviousBooks: boolean;
   previousBooksNote?: string;
@@ -16,6 +17,7 @@ export interface PublicAuthor {
   uid: string;
   name: string;
   photoUrl?: string;
+  avatarUrl?: string;
   hasPreviousBooks: boolean;
   previousBooksNote?: string;
   bio?: string;

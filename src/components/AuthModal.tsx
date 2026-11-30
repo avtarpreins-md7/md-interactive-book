@@ -10,6 +10,8 @@ import {
   AlertTriangle,
   Mail,
   Lock,
+  Camera,
+  Trash2,
 } from 'lucide-react';
 import {
   signInWithPopup,
@@ -20,7 +22,13 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider, formatGoogleAuthError } from '../firebase';
 import { AppUser, UserRole } from '../types';
-import { saveUserProfile, ensureAuthorDocOnLogin } from '../utils/firestoreService';
+import {
+  saveUserProfile,
+  ensureAuthorDocOnLogin,
+  uploadAuthorAvatar,
+} from '../utils/firestoreService';
+import { resizeAvatarImage } from '../utils/imageResize';
+import { AuthorAvatar } from './AuthorAvatar';
 
 export const PENDING_AUTH_DRAFT_KEY = 'ketab_pending_profile_draft';
 
@@ -55,6 +63,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [authUser, setAuthUser] = useState<FirebaseUser | null>(firebaseUser);
 
   const [name, setName] = useState('');
+  const [avatarBlob, setAvatarBlob] = useState<Blob | null>(null);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState('');
+  const [processingAvatar, setProcessingAvatar] = useState(false);
   const [hasPreviousBooks, setHasPreviousBooks] = useState<boolean>(false);
   const [previousBooksNote, setPreviousBooksNote] = useState('');
   const [bio, setBio] = useState('');
@@ -75,6 +86,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setSelectedRole(initialRole);
       setAuthUser(firebaseUser);
       setName(firebaseUser?.displayName || '');
+      setAvatarBlob(null);
+      setAvatarPreviewUrl('');
+      setProcessingAvatar(false);
       setHasPreviousBooks(false);
       setPreviousBooksNote('');
       setBio('');
@@ -89,6 +103,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   }, [isOpen, initialRole, firebaseUser, externalError]);
 
   if (!isOpen) return null;
+
+  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('يرجى اختيار ملف صورة صالح (JPG / PNG / WebP).');
+      return;
+    }
+
+    setError(null);
+    setProcessingAvatar(true);
+    try {
+      const { blob, dataUrl } = await resizeAvatarImage(file, 240);
+      setAvatarBlob(blob);
+      setAvatarPreviewUrl(dataUrl);
+    } catch {
+      setError('تعذر معالجة الصورة المختارة. جرّب صورة أخرى.');
+    } finally {
+      setProcessingAvatar(false);
+    }
+  };
 
   const handleChooseReader = () => {
     onEnterAsReader?.();
@@ -121,11 +157,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         console.info('[Auth] signInWithPopup succeeded:', activeUser.uid);
       }
 
+      let resolvedAvatarUrl = activeUser.photoURL || '';
+      if (avatarBlob && avatarPreviewUrl) {
+        resolvedAvatarUrl = await uploadAuthorAvatar(activeUser.uid, avatarBlob, avatarPreviewUrl);
+      }
+
       const saved = await saveUserProfile({
         uid: activeUser.uid,
         name: cleanName,
         email: activeUser.email || '',
         photoUrl: activeUser.photoURL || '',
+        avatarUrl: resolvedAvatarUrl,
         role,
         hasPreviousBooks: role === 'author' ? hasPreviousBooks : false,
         previousBooksNote: role === 'author' && hasPreviousBooks ? previousBooksNote : '',
@@ -211,11 +253,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
         console.info('[Auth] createUserWithEmailAndPassword succeeded:', cred.user.uid);
 
+        let resolvedAvatarUrl = cred.user.photoURL || '';
+        if (avatarBlob && avatarPreviewUrl) {
+          resolvedAvatarUrl = await uploadAuthorAvatar(cred.user.uid, avatarBlob, avatarPreviewUrl);
+        }
+
         const saved = await saveUserProfile({
           uid: cred.user.uid,
           name: cleanName,
           email: cred.user.email || cleanEmail,
           photoUrl: cred.user.photoURL || '',
+          avatarUrl: resolvedAvatarUrl,
           role,
           hasPreviousBooks: role === 'author' ? hasPreviousBooks : false,
           previousBooksNote: role === 'author' && hasPreviousBooks ? previousBooksNote : '',
@@ -226,12 +274,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         const cred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
         console.info('[Auth] signInWithEmailAndPassword succeeded:', cred.user.uid);
+
+        let uploadedAvatarUrl = '';
+        if (avatarBlob && avatarPreviewUrl) {
+          uploadedAvatarUrl = await uploadAuthorAvatar(cred.user.uid, avatarBlob, avatarPreviewUrl);
+        }
+
         const ensured = await ensureAuthorDocOnLogin(
           cred.user,
           name.trim().length >= 2
             ? {
                 name: name.trim(),
                 role,
+                ...(uploadedAvatarUrl ? { avatarUrl: uploadedAvatarUrl } : {}),
                 hasPreviousBooks: role === 'author' ? hasPreviousBooks : false,
                 previousBooksNote: role === 'author' && hasPreviousBooks ? previousBooksNote : '',
                 bio: role === 'author' ? bio : '',
@@ -362,6 +417,57 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           /* Step 2: Author/Reader Form + Google Popup + Email/Password Fallback */
           <div className="space-y-4">
             <form onSubmit={handleGooglePopupSubmit} className="space-y-4">
+              {/* صورة الملف الشخصي فوق الاسم مع Preview دائري وزرار اختر صورة */}
+              <div className="rounded-xl bg-[#0B1633]/80 border border-slate-800 p-3.5 space-y-2.5">
+                <label className="text-xs font-bold text-[#F3E5AB] block">
+                  صورة الملف الشخصي
+                </label>
+                <div className="flex items-center gap-4">
+                  <AuthorAvatar
+                    name={name || authUser?.displayName || 'م'}
+                    avatarUrl={avatarPreviewUrl || authUser?.photoURL || ''}
+                    sizeClass="w-16 h-16"
+                    textSizeClass="text-2xl"
+                  />
+
+                  <div className="flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="px-3.5 py-2 rounded-xl bg-[#070B17] border border-[#D4AF37]/60 hover:border-[#D4AF37] text-[#F3E5AB] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                        {processingAvatar ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />
+                        ) : (
+                          <Camera className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        )}
+                        <span>{processingAvatar ? 'جاري التجهيز...' : 'اختر صورة'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleAvatarSelected}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {avatarPreviewUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarBlob(null);
+                            setAvatarPreviewUrl('');
+                          }}
+                          className="px-2.5 py-2 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>إزالة</span>
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      اختياري — إذا لم تختر صورة سيظهر أول حرف من اسمك داخل دائرة ملونة.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-300 block">
                   {selectedRole === 'author' ? 'اسم الكاتب / المؤلف' : 'اسم القارئ'}

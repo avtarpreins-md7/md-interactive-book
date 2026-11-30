@@ -42,6 +42,7 @@ import {
 import { UploadEpubModal, UploadModalStartMode } from './components/UploadEpubModal';
 import { BookDetailsAndReader } from './components/BookDetailsAndReader';
 import { AuthorProfileView } from './components/AuthorProfileView';
+import { AuthorAvatar } from './components/AuthorAvatar';
 
 type ActiveView =
   | { type: 'catalog' }
@@ -56,6 +57,7 @@ function buildFallbackAppUser(fbUser: FirebaseUser): AppUser {
     name: rawName.length >= 2 ? rawName : 'مؤلف',
     email: fbUser.email || '',
     photoUrl: fbUser.photoURL || '',
+    avatarUrl: fbUser.photoURL || '',
     role: 'author',
     hasPreviousBooks: false,
     previousBooksNote: '',
@@ -221,7 +223,26 @@ function ExhibitionApp() {
 
   const isSignedIn = Boolean(firebaseUser || currentUser);
   const displayName = effectiveUser?.name || firebaseUser?.displayName || 'حسابي';
-  const displayPhoto = effectiveUser?.photoUrl || firebaseUser?.photoURL || '';
+  const displayPhoto =
+    effectiveUser?.avatarUrl || effectiveUser?.photoUrl || firebaseUser?.photoURL || '';
+
+  const authorAvatarByUid = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of authors) {
+      const url = (a.avatarUrl || a.photoUrl || '').trim();
+      if (url) map.set(a.uid, url);
+    }
+    if (effectiveUser?.uid) {
+      const ownUrl = (
+        effectiveUser.avatarUrl ||
+        effectiveUser.photoUrl ||
+        firebaseUser?.photoURL ||
+        ''
+      ).trim();
+      if (ownUrl) map.set(effectiveUser.uid, ownUrl);
+    }
+    return map;
+  }, [authors, effectiveUser, firebaseUser]);
 
   const bookCountsByAuthor = useMemo(() => {
     const counts = new Map<string, number>();
@@ -428,18 +449,12 @@ function ExhibitionApp() {
             {/* Hide "دخول / إنشاء حساب" when signed in; show Google photo, name, and "حسابي" button */}
             {isSignedIn ? (
               <div className="flex items-center gap-2 rounded-xl bg-[#0B1633] border border-[#D4AF37]/50 pr-2 pl-1.5 py-1">
-                {displayPhoto ? (
-                  <img
-                    src={displayPhoto}
-                    alt={displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-7 h-7 rounded-lg object-cover border border-[#D4AF37]/60 shrink-0"
-                  />
-                ) : (
-                  <div className="w-7 h-7 rounded-lg bg-[#070B17] border border-[#D4AF37]/50 flex items-center justify-center text-[#F3E5AB] shrink-0">
-                    <User className="w-4 h-4" />
-                  </div>
-                )}
+                <AuthorAvatar
+                  name={displayName}
+                  avatarUrl={displayPhoto}
+                  sizeClass="w-8 h-8"
+                  textSizeClass="text-xs"
+                />
                 <span className="text-xs font-bold text-slate-100 max-w-[120px] truncate">
                   {displayName}
                 </span>
@@ -679,6 +694,12 @@ function ExhibitionApp() {
             onOpenBook={(bookId) => setView({ type: 'book', bookId })}
             onTogglePrivacy={handleTogglePrivacy}
             onDeleteBook={handleDeleteBook}
+            onAvatarUpdated={(avatarUrl) => {
+              setCurrentUser((prev) =>
+                prev ? { ...prev, avatarUrl, photoUrl: prev.photoUrl || avatarUrl } : prev
+              );
+              showToast('تم تحديث صورة الملف الشخصي بنجاح.');
+            }}
           />
         ) : (
           /* Main Catalog Page: Always renders "المؤلفون" & "الكتب" from Firestore (even if empty) */
@@ -833,18 +854,12 @@ function ExhibitionApp() {
                             : 'bg-[#070B17] border-slate-800 hover:border-[#D4AF37]/60'
                         }`}
                       >
-                        <div className="w-12 h-12 rounded-xl bg-[#0B1633] border border-[#D4AF37]/60 overflow-hidden flex items-center justify-center text-[#F3E5AB] shrink-0">
-                          {authorItem.photoUrl ? (
-                            <img
-                              src={authorItem.photoUrl}
-                              alt={authorItem.name}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <PenTool className="w-5 h-5 text-[#D4AF37]" />
-                          )}
-                        </div>
+                        <AuthorAvatar
+                          name={authorItem.name}
+                          avatarUrl={authorItem.avatarUrl || authorItem.photoUrl}
+                          sizeClass="w-12 h-12"
+                          textSizeClass="text-base"
+                        />
 
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -999,11 +1014,21 @@ function ExhibitionApp() {
                         </div>
 
                         <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                          <div className="space-y-1.5">
+                          <div className="space-y-2">
                             <h3 className="text-base font-black text-[#F3E5AB] group-hover:text-white transition-colors line-clamp-1">
                               {book.title}
                             </h3>
-                            <p className="text-xs text-slate-400">بقلم: {book.authorName}</p>
+                            <div className="flex items-center gap-2">
+                              <AuthorAvatar
+                                name={book.authorName}
+                                avatarUrl={authorAvatarByUid.get(book.authorId)}
+                                sizeClass="w-6 h-6"
+                                textSizeClass="text-[11px]"
+                              />
+                              <p className="text-xs text-slate-400 truncate">
+                                بقلم: {book.authorName}
+                              </p>
+                            </div>
                             {book.description && (
                               <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
                                 {book.description}
